@@ -3,7 +3,7 @@
 Lar Claude sende Blender-renderjobber til RTX 3080 i Unraid-serveren og hente resultatet tilbake. Én container med MCP-server, kø og renderprosess. Hele spesifikasjonen står i [SPEC.md](SPEC.md).
 
 - Image: `ghcr.io/dypfryst/blender-render-mcp` (bygges av GitHub Actions når en versjon tagges)
-- Blender: 5.2.2 LTS, låst med sjekksum i `Dockerfile`
+- Blender: 5.3.1, låst med sjekksum i `Dockerfile`
 - Verktøy for Claude: `send_render`, `status`, `resultat`, `koen`, `avbryt`, `helse`
 
 > Verktøyet for køen heter `koen` og parameteren `opplosning_prosent` (uten ø), fordi Claude bare godtar a–z, 0–9, `_` og `-` i verktøy- og parameternavn.
@@ -15,7 +15,7 @@ Installasjonen tar under en time når imaget er bygget. Forutsetninger: den nye 
 ### A. Forbered lagring
 
 1. **Lag sharen.** Shares → Add Share. Navn `blender`. Primary storage: Cache, Secondary storage: Array, slik at ferdige filer flyttes til arrayet om natta.
-2. **Koble PC-en.** Utforsker → Denne PC-en → Koble til nettverksstasjon. Bokstav `Z:`, mappe `\\192.168.1.215\blender`. Bokstaven må være den samme som `WIN_PREFIX`.
+2. **Koble PC-en.** Utforsker → Denne PC-en → Koble til nettverksstasjon. Bokstav `B:`, mappe `\\192.168.1.215\blender`. Bokstaven må være den samme som den første i `WIN_PREFIX`.
 
 ### B. Bygg imaget
 
@@ -37,7 +37,7 @@ Installasjonen tar under en time når imaget er bygget. Forutsetninger: den nye 
 5. **Finn GPU-ID-en.** Settings → Nvidia Driver. Kopier GPU UUID (starter med `GPU-`).
 6. **Legg inn malen.** Kopier `unraid/blender-render-mcp.xml` til `/boot/config/plugins/dockerMan/templates-user/`, for eksempel med Krusader.
 7. **Opprett containeren.** Docker → Add Container → velg `blender-render-mcp` under Template. Slå på Advanced View og sjekk feltene:
-   - Repository: `ghcr.io/dypfryst/blender-render-mcp:latest`
+   - Repository: `ghcr.io/dypfryst/blender-render-mcp:<versjon>`, aldri `latest`
    - Extra Parameters: `--runtime=nvidia`
    - Port: 8765 → 8765
    - Path: `/data` → `/mnt/user/blender`
@@ -66,7 +66,7 @@ Installasjonen tar under en time når imaget er bygget. Forutsetninger: den nye 
    Testscenen lages med Blender på PC-en:
 
    ```
-   & "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --factory-startup --python tests\lag_testscene.py -- Z:\prosjekter\testscene
+   & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --factory-startup --python tests\lag_testscene.py -- B:\prosjekter\testscene
    ```
 
 ### Backup og gjenoppretting
@@ -77,7 +77,7 @@ Koden og Unraid-malen ligger i repoet. Resultatene ligger i `blender`-sharen og 
 
 1. Finn versjonen og sjekksummen på <https://download.blender.org/release/> (fila `blender-<versjon>.sha256`, linjen for `linux-x64.tar.xz`).
 2. Endre `BLENDER_VERSION` og `BLENDER_SHA256` øverst i `Dockerfile`.
-3. Commit, push og tag en ny versjon (f.eks. `v0.2.0`). Oppdater containeren i Unraid.
+3. Commit, push og tag en ny versjon. Sett den nye versjonen i feltet Repository i Unraid, og trykk Apply.
 
 ## Utvikling
 
@@ -90,7 +90,7 @@ uv pip install --python .venv -r requirements-dev.txt
 Testene bruker en falsk Blender (`tests/falsk_blender.py`), så de trenger verken Blender eller GPU. Med ekte Blender:
 
 ```
-$env:BLENDER_TEST = "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
+$env:BLENDER_TEST = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
 .venv\Scripts\python -m pytest tests\test_ekte_blender.py
 ```
 

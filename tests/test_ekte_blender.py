@@ -1,6 +1,6 @@
-"""Hele flyten med ekte Blender. Kjøres bare når BLENDER_TEST peker på Blender 5.2:
+"""Hele flyten med ekte Blender. Kjøres bare når BLENDER_TEST peker på Blender 5.3:
 
-    BLENDER_TEST="C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" pytest tests/test_ekte_blender.py
+    BLENDER_TEST="C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" pytest tests/test_ekte_blender.py
 
 Dekker lokalt det som ligner akseptansetest 2, 3, 5 og 7 (uten Unraid og uten nvidia-smi).
 """
@@ -17,7 +17,7 @@ from app.renderer import Renderprosess
 from app.tjeneste import Avvist, Tjeneste
 
 BLENDER = os.environ.get("BLENDER_TEST")
-pytestmark = pytest.mark.skipif(not BLENDER, reason="sett BLENDER_TEST til Blender 5.2 for å kjøre")
+pytestmark = pytest.mark.skipif(not BLENDER, reason="sett BLENDER_TEST til Blender 5.3 for å kjøre")
 HER = os.path.dirname(os.path.abspath(__file__))
 
 

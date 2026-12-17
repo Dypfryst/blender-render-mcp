@@ -2,8 +2,8 @@
 FROM ubuntu:24.04
 
 # Blender låses til nøyaktig versjon og kontrolleres mot sjekksummen fra download.blender.org.
-ARG BLENDER_VERSION=5.2.2
-ARG BLENDER_SHA256=84098912789dc450e95697c4184fb8a90acbe5111c2ba4aede3fecb57806a168
+ARG BLENDER_VERSION=5.3.1
+ARG BLENDER_SHA256=32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \

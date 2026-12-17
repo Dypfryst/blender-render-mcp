@@ -1,5 +1,12 @@
 # Endringslogg
 
+## 0.2.0 – 2026-12-17
+
+- Blender 5.3.1, låst med sjekksum. Samme versjon skal brukes på PC-en.
+- `WIN_PREFIX` kan ha flere stasjoner, skilt med semikolon. Standard er `B:\;Z:\`: svarene bruker B:, og gamle filer med Z:-stier virker fortsatt.
+- Rendringen velger OpenGL uttrykkelig. Blender 5.3 bruker ellers Vulkan på Linux, som ikke er prøvd i containeren.
+- Unraid-malen peker på en bestemt versjon, ikke `latest`.
+
 ## 0.1.1 – 2026-10-07
 
 - Kontaktarket har ikke lenger svart felt øverst og kuttet nederste rad. Miniatyrene beholdt en forskyvning etter `--fit` som `--mosaic` tok med.

@@ -73,7 +73,7 @@ def test_riktig_nokkel_og_verktoy(klient):
 def test_verktoykall_gjennom_mcp(klient):
     helse = kall(klient, "tools/call", {"name": "helse", "arguments": {}})["result"]
     assert not helse.get("isError")
-    assert json.loads(helse["content"][0]["text"])["blender"].startswith("Blender 5.2")
+    assert json.loads(helse["content"][0]["text"])["blender"].startswith("Blender 5.3")
     feil = kall(klient, "tools/call", {"name": "status", "arguments": {"jobb_id": "finnes-ikke"}})["result"]
     assert feil["isError"]
     assert "Fant ingen jobb" in feil["content"][0]["text"]

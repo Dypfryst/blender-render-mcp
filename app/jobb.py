@@ -59,6 +59,8 @@ def blender_kommando(blender: list[str], app_dir: str, mappe: str, fmt: str, bil
     kommando = [
         *blender, "-b", f"{mappe}/kilde/scene.blend",
         "--factory-startup", "--disable-autoexec",
+        # EEVEE uten skjerm er prøvd med OpenGL via EGL. Fra 5.3 er Vulkan standard, så OpenGL velges her.
+        "--gpu-backend", "opengl",
         "--python-exit-code", "2", "--python", os.path.join(app_dir, "forbered.py").replace("\\", "/"),
         "-o", f"{mappe}/bilder/bilde_####", "-F", fmt, "-x", "1",
     ]

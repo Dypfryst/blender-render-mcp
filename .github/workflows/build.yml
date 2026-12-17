@@ -69,7 +69,7 @@ jobs:
             -H "MCP-Protocol-Version: 2025-06-18" \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"helse","arguments":{}}}')
           echo "$svar"
-          echo "$svar" | grep -q "Blender 5.2"
+          echo "$svar" | grep -q "Blender 5.3"
           docker rm -f rendertest
 
       - name: Versjonsnavn for imaget

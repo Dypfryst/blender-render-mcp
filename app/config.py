@@ -16,7 +16,7 @@ class Config:
     port: int = 8765
     data_dir: str = "/data"
     config_dir: str = "/config"
-    win_prefix: str = "Z:\\"
+    win_prefix: str = "B:\\;Z:\\"  # den første brukes i svarene, resten godtas i gamle filer
     unc_prefix: str = "\\\\192.168.1.215\\blender"
     ollama_url: str = ""
     ntfy_url: str = ""

@@ -45,7 +45,7 @@ def test_ett_bilde_fra_windows_sti(oppsett):
     cfg, ko, renderer, tj = oppsett
     svar = tj.send_render(SCENE, navn="Første test", bilder="3")
     assert svar["tilstand"] == "venter" and svar["plass_i_koen"] == 1
-    assert svar["jobbmappe"]["windows"].startswith("Z:\\render\\")
+    assert svar["jobbmappe"]["windows"].startswith("B:\\render\\")
     assert svar["jobbmappe"]["windows"].endswith("_0001_forste-test")
     renderer.start()
     s = vent_til(tj, svar["jobb_id"], ("ferdig", "feilet"))
@@ -217,6 +217,6 @@ def test_for_lang_jobb_stoppes(oppsett, monkeypatch):
 
 def test_helse(oppsett):
     h = oppsett[3].helse()
-    assert h["blender"].startswith("Blender 5.2")
+    assert h["blender"].startswith("Blender 5.3")
     assert h["i_koen"] == 0
     assert h["ledig_plass_data_gb"] > 0

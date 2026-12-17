@@ -14,6 +14,11 @@ class UgyldigSti(ValueError):
     """Stien er tom, ligger utenfor den delte mappen eller inneholder '..'."""
 
 
+def prefikser(win_prefix: str) -> list[str]:
+    """'B:\\;Z:\\' → ['B:\\', 'Z:\\']. Den første brukes i svarene, de andre godtas bare inn."""
+    return [p.strip() for p in win_prefix.split(";") if p.strip()] or [""]
+
+
 def _windows_prefiks(prefiks: str) -> str:
     """'Z:\\' → 'z:/', '\\\\192.168.1.215\\blender' → '//192.168.1.215/blender/'."""
     p = prefiks.replace("\\", "/").lower()
@@ -34,7 +39,7 @@ def til_linux(sti: str, data_dir: str, win_prefix: str, unc_prefix: str) -> str:
     s = sti.replace("\\", "/")
     rest: str | None = None
 
-    for prefiks in (win_prefix, unc_prefix):
+    for prefiks in (*prefikser(win_prefix), unc_prefix):
         if not prefiks:
             continue
         p = _windows_prefiks(prefiks)
@@ -65,7 +70,8 @@ def til_windows(linux_sti: str, data_dir: str, win_prefix: str) -> str:
     if linux_sti != data_dir and not linux_sti.startswith(data_dir + "/"):
         raise UgyldigSti(f"{linux_sti} ligger ikke under {data_dir}.")
     rest = linux_sti[len(data_dir):].strip("/")
-    prefiks = win_prefix if win_prefix.endswith("\\") else win_prefix + "\\"
+    forste = prefikser(win_prefix)[0]
+    prefiks = forste if forste.endswith("\\") else forste + "\\"
     return prefiks + rest.replace("/", "\\")
 
 

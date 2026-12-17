@@ -24,7 +24,7 @@ from .tjeneste import Avvist, Tjeneste
 log = logging.getLogger("render")
 
 INSTRUKSJONER = """Render-server for Blender på RTX 3080 i Unraid-serveren.
-Lagre .blend-filen på den delte disken (Z:\\prosjekter\\<prosjekt>\\), send den med send_render,
+Lagre .blend-filen på den delte disken (B:\\prosjekter\\<prosjekt>\\), send den med send_render,
 følg med med status hvert 30.–60. sekund, og hent resultatet med resultat.
 Jobber fra alle tråder deler én kø og rendres én om gangen."""
 
@@ -67,7 +67,7 @@ def lag_mcp(tjeneste: Tjeneste) -> MCPServer:
         annotations=ToolAnnotations(destructiveHint=False, idempotentHint=False),
     )
     def send_render(
-        blend_fil: Annotated[str, Field(description="Sti til .blend-filen, f.eks. Z:\\prosjekter\\bil\\scene.blend eller /data/prosjekter/bil/scene.blend")],
+        blend_fil: Annotated[str, Field(description="Sti til .blend-filen, f.eks. B:\\prosjekter\\bil\\scene.blend eller /data/prosjekter/bil/scene.blend")],
         navn: Annotated[str, Field(description="Kort navn, brukes i mappenavnet. Tom = filnavnet.")] = "",
         motor: Annotated[Literal["CYCLES", "BLENDER_EEVEE", "fra_fil"], Field(description="Rendermotor. fra_fil bruker filens innstilling.")] = "fra_fil",
         bilder: Annotated[str, Field(description="\"1\" for ett bilde, \"1-250\" for en rute, tom for filens område.")] = "",

@@ -10,19 +10,19 @@ Tjenesten lar Claude sende Blender-renderjobber til RTX 3080 i Unraid-serveren o
 - Brukes bare av Claude (Claude Code og Claude Desktop på PC-en) over hjemmenettet. Ingen manuell innsending og ingen nettside.
 - Flere chattråder kan sende jobber samtidig. Jobbene legges i kø og rendres én om gangen.
 - Ett skjermkort: RTX 3080 med 10 GB minne, delt med Plex, Ollama og andre tjenester.
-- Blender i containeren skal ha samme versjon som på PC-en: 5.2 LTS. Nøyaktig patchversjon låses ved bygging.
+- Blender i containeren skal ha samme versjon som på PC-en: nyeste stabile, nå 5.3. Nøyaktig patchversjon låses ved bygging.
 - Resultatet havner i en delt mappe som PC-en ser som nettverksdisk, og Claude får et forhåndsvisningsbilde i svaret.
 
 ## Arkitektur og teknologi
 
 ```
-Claude på PC-en ──HTTP + nøkkel──▶ MCP-server ──▶ Kø (SQLite) ──▶ Renderprosess ──▶ Blender 5.2 på RTX 3080
+Claude på PC-en ──HTTP + nøkkel──▶ MCP-server ──▶ Kø (SQLite) ──▶ Renderprosess ──▶ Blender 5.3 på RTX 3080
                                                                     ├─▶ Ollama: slipper grafikkminnet før hver jobb (valgfritt)
                                                                     ├─▶ ntfy: varsel til mobilen (valgfritt)
-                                                                    └─▶ /data = sharen blender = Z: på PC-en
+                                                                    └─▶ /data = sharen blender = B: på PC-en
 ```
 
-Claude snakker bare med MCP-serveren. Alt annet skjer inne i containeren, og filene leses fra Z: på PC-en.
+Claude snakker bare med MCP-serveren. Alt annet skjer inne i containeren, og filene leses fra B: på PC-en.
 
 - **Språk:** Python 3.12 med den offisielle MCP-pakken, transport Streamable HTTP.
 - **Kø:** SQLite i `/config/ko.db`.
@@ -32,7 +32,7 @@ Claude snakker bare med MCP-serveren. Alt annet skjer inne i containeren, og fil
 
 ## Mapper og stier
 
-Alt ligger i sharen `blender`: `/mnt/user/blender` på Unraid, `/data` i containeren og `Z:\` på PC-en (`\\192.168.1.215\blender`).
+Alt ligger i sharen `blender`: `/mnt/user/blender` på Unraid, `/data` i containeren og `B:\` på PC-en (`\\192.168.1.215\blender`).
 
 ```
 /data/
@@ -50,7 +50,7 @@ Alt ligger i sharen `blender`: `/mnt/user/blender` på Unraid, `/data` i contain
   ko.db                                    ← køen (SQLite)
 ```
 
-**Stioversettelse.** Verktøyene tar imot både Windows-stier (`Z:\prosjekter\…`, `\\192.168.1.215\blender\…`) og Linux-stier (`/data/…`). Svarene oppgir alltid begge.
+**Stioversettelse.** Verktøyene tar imot både Windows-stier (`B:\prosjekter\…`, `\\192.168.1.215\blender\…`) og Linux-stier (`/data/…`). Svarene oppgir alltid begge.
 
 **Kopi ved innsending.** Når en jobb mottas, lages en selvstendig kopi av .blend-filen i jobbens `kilde/`-mappe. Senere endringer i originalen påvirker ikke jobben.
 
@@ -163,7 +163,7 @@ Alt styres med miljøvariabler i Unraid-malen. Blender-versjonen settes som bygg
 | `PORT` | 8765 | Port for MCP, endepunkt `/mcp` |
 | `DATA_DIR` | /data | Den delte mappen |
 | `CONFIG_DIR` | /config | Køen og oppsett |
-| `WIN_PREFIX` | `Z:\` | Windows-stien som tilsvarer `/data` |
+| `WIN_PREFIX` | `B:\;Z:\` | Windows-stien som tilsvarer `/data`. Den første brukes i svarene, de andre godtas i gamle filer |
 | `UNC_PREFIX` | `\\192.168.1.215\blender` | Alternativ Windows-sti |
 | `OLLAMA_URL` | tom | For eksempel `http://192.168.1.215:11434`. Tom = ingen frigjøring |
 | `NTFY_URL` | tom | Adresse for varsel. Tom = ingen varsling |
@@ -210,7 +210,7 @@ Tjenesten er ferdig når alle ti testene er bestått fra Claude Code på PC-en.
 
 | # | Test | Bestått når |
 | --- | --- | --- |
-| 1 | `helse` | Viser RTX 3080, Blender 5.2 og ledig plass |
+| 1 | `helse` | Viser RTX 3080, Blender 5.3 og ledig plass |
 | 2 | Cycles, ett bilde av testscenen | `resultat` gir et bilde i svaret, og `nvidia-smi` viser Blender på GPU-en under renderingen |
 | 3 | EEVEE, ett bilde av testscenen | Rendres, eller feiler med tydelig melding om å bruke CYCLES |
 | 4 | To jobber sendt fra to tråder nesten samtidig | Den andre venter, begge blir ferdige i hver sin mappe |
@@ -228,7 +228,7 @@ Installasjonen tar under en time når imaget er bygget. Forutsetninger: den nye 
 **A. Forbered lagring**
 
 1. **Lag sharen.** Shares → Add Share. Navn `blender`. Primary storage: Cache, Secondary storage: Array, slik at ferdige filer flyttes til arrayet om natta.
-2. **Koble PC-en.** Utforsker → Denne PC-en → Koble til nettverksstasjon. Bokstav `Z:`, mappe `\\192.168.1.215\blender`. Bokstaven må være den samme som `WIN_PREFIX`.
+2. **Koble PC-en.** Utforsker → Denne PC-en → Koble til nettverksstasjon. Bokstav `B:`, mappe `\\192.168.1.215\blender`. Bokstaven må være den samme som `WIN_PREFIX`.
 
 **B. Bygg imaget**
 

@@ -18,7 +18,7 @@ args = sys.argv[1:]
 modus = os.environ.get("FALSK_BLENDER", "")
 
 if "--version" in args:
-    print("Blender 5.2.2 LTS (falsk)")
+    print("Blender 5.3.1 (falsk)")
     sys.exit(0)
 
 blend = args[args.index("-b") + 1]

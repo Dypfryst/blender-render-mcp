@@ -95,3 +95,10 @@ def test_symbolsk_lenke_ut_avvises(tmp_path):
         sjekk_under_data(str(data / "lenke" / "x.blend"), str(data))
     (data / "ok.blend").write_text("x")
     assert sjekk_under_data(str(data / "ok.blend"), str(data)) == os.path.realpath(data / "ok.blend")
+
+
+def test_flere_stasjoner():
+    win = "B:\\;Z:\\"
+    for sti in ("B:\\prosjekter\\a.blend", "Z:\\prosjekter\\a.blend", "z:/prosjekter/a.blend"):
+        assert til_linux(sti, "/data", win, "") == "/data/prosjekter/a.blend"
+    assert til_windows("/data/render/a", "/data", win) == "B:\\render\\a"
