@@ -62,11 +62,12 @@ Alt ligger i sharen `blender`: `/mnt/user/blender` på Unraid, `/data` i contain
 
 ## MCP-verktøy
 
-Seks verktøy over Streamable HTTP på `/mcp`. `send_render` svarer med en gang. Renderingen skjer i bakgrunnen, og Claude spør om status etterpå.
+Sju verktøy over Streamable HTTP på `/mcp`. `send_render` svarer med en gang. Renderingen skjer i bakgrunnen, og Claude spør om status etterpå.
 
 | Verktøy | Inndata | Svar |
 | --- | --- | --- |
 | `send_render` | `blend_fil` (påkrevd), `navn` (kort, brukes i mappenavnet), `motor` (CYCLES, BLENDER\_EEVEE eller fra\_fil; standard fra\_fil), `bilder` ("1", "1-250" eller tom = filens område), `opplosning_prosent` (standard 100), `samples` (tom = filens), `format` (PNG, JPEG eller OPEN\_EXR; standard PNG), `video` (ja/nei; standard nei), `prioritet` (normal eller haster) | `jobb_id`, plass i køen, anslått start, jobbmappe (Windows og Linux), advarsler |
+| `bygg` | `prosjekt` (påkrevd, én mappe under `prosjekter`), `skript` (Python-koden) og/eller `skript_fil`, `blend_fil`, `argumenter`, `navn`, `maks_minutter` (standard 30), `nytt_prosjekt`, `vent_sekunder` (0–45) | `jobb_id`, tilstand, logg, endrede filer og det skriptet la i variabelen `resultat` |
 | `status` | `jobb_id` | Tilstand (venter, forbereder, kjører, ferdig, feilet, avbrutt), plass i køen, bilde x av y, prosent, startet, anslått ferdig. Ved feil: de siste 30 loggradene |
 | `resultat` | `jobb_id` | Filliste, videofil, forhåndsvisning som bilde i svaret (JPEG, maks 1024 px på lengste side), kontaktark ved animasjon |
 | `koen` | – | Aktive og ventende jobber, pluss de 10 siste ferdige, fra alle tråder |
@@ -128,6 +129,24 @@ Enkeltbilde: `-f <nr>` i stedet for `-s`, `-e` og `-a`.
 ffmpeg -framerate <filens fps> -i bilde_%04d.png -c:v libx264 -pix_fmt yuv420p -crf 18 video.mp4
 ```
 
+## Bygging
+
+`bygg` kjører et Python-skript i Blender på prosessoren, i egen kø (`/config/bygg.db`) og egen tråd, så bygging og rendering går samtidig. Jobbmappen er `/data/render/bygg/bygg-<dato>_<nr>_<navn>/`.
+
+**Sperren.** `sperre.py` låser prosessen med Landlock i Linux-kjernen før Blender starter. Den krever ikke root, kan ikke løsnes og arves av alt skriptet starter.
+
+| Skriptet kan | Skriptet kan ikke |
+| --- | --- |
+| Lese alt under `/data/prosjekter` | Lese resten av `/data`, eller `/config` |
+| Skrive og slette i det valgte prosjektet og jobbens `ut` og `tmp` | Endre andre prosjekter |
+| Bruke prosessoren, opptil `MAX_BUILD_GB` minne | Bruke TCP eller skjermkortet, eller lese miljøet til tjenesten |
+
+Kravet er Landlock ABI 4 (Linux 6.7). Mangler det, er bygging av, og `helse` sier det. `BYGG_UTEN_SPERRE=true` slår av kravet og er bare til feilsøking, fordi skriptet da når alt containeren når.
+
+Kjente hull: UDP er ikke stengt, metadata som rettigheter på filer kan endres, og en jobb kan fylle disken. Som root (PUID 0) er sperren svakere. Et skript kan slette innhold i prosjektet det er gitt.
+
+**Omstart og feil.** En jobb som var i gang ved omstart, settes til feilet og kjøres ikke om igjen, fordi skriptet kan ha rukket å endre filer. Ventende jobber blir stående.
+
 ## Samspill med andre GPU-tjenester og varsling
 
 Grafikkminnet frigjøres før hver jobb, og et varsel sendes når jobben er ferdig. Begge er valgfrie og slås på med miljøvariabler.
@@ -150,7 +169,8 @@ Tjenesten er bare tilgjengelig på hjemmenettet og krever en hemmelig nøkkel p�
 - Porten åpnes ikke mot internett og legges ikke bak Nginx Proxy Manager.
 - Alle stier normaliseres og må ligge under `/data`. `..` og symbolske lenker ut av mappen avvises.
 - Blender kjøres med `--disable-autoexec`, så skript som ligger inne i .blend-filer ikke kjøres. Bruker filen drivere med Python-uttrykk som ikke er enkle (`driver.is_simple_expression` er usann), skal `send_render` advare om at de ikke blir evaluert.
-- Ingen verktøy tar imot fritt Python eller skallkommandoer.
+- Bare `bygg` tar imot Python, og skriptet kjører alltid bak sperren i «Bygging». Ingen verktøy tar imot skallkommandoer.
+- `MCP_TOKEN` fjernes fra miljøet ved start, så ingen Blender-prosess arver den.
 - Containeren kjører som `PUID`/`PGID` 99/100, ikke privilegert.
 
 ## Konfigurasjon
@@ -167,6 +187,9 @@ Alt styres med miljøvariabler i Unraid-malen. Blender-versjonen settes som bygg
 | `UNC_PREFIX` | `\\192.168.1.215\blender` | Alternativ Windows-sti |
 | `OLLAMA_URL` | tom | For eksempel `http://192.168.1.215:11434`. Tom = ingen frigjøring |
 | `NTFY_URL` | tom | Adresse for varsel. Tom = ingen varsling |
+| `MAX_BUILD_MINUTES` | 120 | Største lengde på én bygge-jobb |
+| `MAX_BUILD_GB` | 24 | Største minnebruk for en bygge-jobb |
+| `BYGG_UTEN_SPERRE` | false | Bare til feilsøking, se Bygging |
 | `MAX_JOB_HOURS` | 12 | Største lengde på én jobb |
 | `MAX_FRAME_MINUTES` | 60 | Lengste tid uten nytt bilde |
 | `MIN_FREE_GB` | 50 | Minste ledige plass på `/data` før start |

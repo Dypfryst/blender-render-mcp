@@ -21,8 +21,12 @@ if "--version" in args:
     print("Blender 5.3.1 (falsk)")
     sys.exit(0)
 
-blend = args[args.index("-b") + 1]
 skript = args[args.index("--python") + 1]
+if skript.endswith("kjor_bygg.py"):  # byggeskript kjøres på ordentlig, bare uten bpy
+    import runpy
+    runpy.run_path(skript, run_name="__main__")
+
+blend = args[args.index("-b") + 1]
 
 if skript.endswith("pakk.py"):
     oppsett = json.load(open(os.environ["PAKK_OPPSETT"], encoding="utf-8"))

@@ -1,4 +1,4 @@
-"""Logikken bak de seks MCP-verktøyene, uavhengig av MCP slik at den kan testes."""
+"""Logikken bak MCP-verktøyene, uavhengig av MCP slik at den kan testes."""
 
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ import subprocess
 import time
 from functools import cached_property
 
-from . import gpu
+from . import __version__, gpu
+from .bygg import PREFIKS, ByggAvvist, Byggtjeneste
 from .config import Config
 from .jobb import (FORMATER, MOTORER, UgyldigJobb, bildefil, bildeliste, ferdige_bilder, siste_linjer,
                    sjekk_bilderute, skriv_jobb_json, tid)
@@ -26,14 +27,27 @@ class Avvist(Exception):
 
 
 class Tjeneste:
-    def __init__(self, cfg: Config, ko: Ko, renderer: Renderprosess, blender: list[str] | None = None):
+    def __init__(self, cfg: Config, ko: Ko, renderer: Renderprosess, blender: list[str] | None = None,
+                 bygger: Byggtjeneste | None = None):
         self.cfg = cfg
         self.ko = ko
         self.renderer = renderer
         self.blender = blender or [cfg.blender_bin]
+        self.bygger = bygger or Byggtjeneste(cfg, blender=self.blender)
 
     def _stier(self, linux: str) -> dict[str, str]:
         return begge(linux, self.cfg.data_dir, self.cfg.win_prefix)
+
+    # --- bygg ------------------------------------------------------------------------------
+
+    def _bygger(self, funksjon, *args, **kwargs):
+        try:
+            return funksjon(*args, **kwargs)
+        except ByggAvvist as feil:
+            raise Avvist(str(feil)) from feil
+
+    def bygg(self, **kwargs) -> dict:
+        return self._bygger(self.bygger.bygg, **kwargs)
 
     # --- send_render ---------------------------------------------------------------------
 
@@ -171,6 +185,8 @@ class Tjeneste:
         return jobb
 
     def status(self, jobb_id: str) -> dict:
+        if jobb_id.strip().startswith(PREFIKS):
+            return self._bygger(self.bygger.status, jobb_id)
         jobb = self._hent(jobb_id)
         totalt = len(jobb["bilder"])
         ferdig = jobb["bilder_ferdig"]
@@ -206,6 +222,8 @@ class Tjeneste:
 
     def resultat(self, jobb_id: str) -> tuple[dict, list[str]]:
         """Svar og liste over bilder (forhåndsvisning, kontaktark) som skal med i svaret."""
+        if jobb_id.strip().startswith(PREFIKS):
+            return self._bygger(self.bygger.resultat, jobb_id)
         jobb = self._hent(jobb_id)
         mappe = jobb["mappe"]
         if jobb["tilstand"] in ("forbereder", "venter"):
@@ -257,11 +275,14 @@ class Tjeneste:
             "aktive": [kort(j) for j in self.ko.aktive()],
             "ventende": [dict(kort(j), plass=i) for i, j in enumerate(ventende, start=1)],
             "siste_ferdige": [kort(j) for j in self.ko.siste_avsluttede(10)],
+            "bygg": self.bygger.oversikt(),
         }
 
     # --- avbryt ----------------------------------------------------------------------------
 
     def avbryt(self, jobb_id: str) -> dict:
+        if jobb_id.strip().startswith(PREFIKS):
+            return self._bygger(self.bygger.avbryt, jobb_id)
         jobb = self._hent(jobb_id)
         jid = jobb["jobb_id"]
         if jobb["tilstand"] in AVSLUTTET:
@@ -296,6 +317,7 @@ class Tjeneste:
         disk = shutil.disk_usage(self.cfg.data_dir)
         gpuer = gpu.les_gpuer()
         return {
+            "versjon": __version__,
             "gpu": gpuer or "Fant ingen GPU (nvidia-smi svarer ikke). Sjekk --runtime=nvidia.",
             "blender": self.blender_versjon,
             "i_koen": len(self.ko.ventende()),
@@ -304,5 +326,6 @@ class Tjeneste:
             "min_ledig_plass_gb": self.cfg.min_free_gb,
             "ollama": bool(self.cfg.ollama_url),
             "varsling": bool(self.cfg.ntfy_url),
+            "bygg": self.bygger.helse(),
             "tillat_cpu": self.cfg.allow_cpu,
         }

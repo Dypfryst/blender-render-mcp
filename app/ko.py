@@ -58,8 +58,9 @@ def slug(navn: str) -> str:
 
 
 class Ko:
-    def __init__(self, db_sti: str):
+    def __init__(self, db_sti: str, prefiks: str = ""):
         self.db_sti = db_sti
+        self.prefiks = prefiks  # skiller bygge-jobber fra renderjobber i jobb_id
         self._las = threading.Lock()
         os.makedirs(os.path.dirname(os.path.abspath(db_sti)), exist_ok=True)
         db = sqlite3.connect(db_sti, timeout=30)
@@ -106,7 +107,7 @@ class Ko:
                 (navn, PRIORITET[prioritet], original, json.dumps(innstillinger), naa),
             ).lastrowid
             dato = time.strftime("%Y-%m-%d", time.localtime(naa))
-            jobb_id = f"{dato}_{nr:04d}_{slug(navn)}"
+            jobb_id = f"{self.prefiks}{dato}_{nr:04d}_{slug(navn)}"
             mappe = os.path.join(render_dir, jobb_id).replace("\\", "/")
             db.execute("UPDATE jobber SET jobb_id = ?, mappe = ? WHERE nr = ?", (jobb_id, mappe, nr))
             return self._rad(db.execute("SELECT * FROM jobber WHERE nr = ?", (nr,)).fetchone())
@@ -150,6 +151,15 @@ class Ko:
                 (time.time(),),
             )
             return gjenopptatt
+
+    def feil_etter_omstart(self, melding: str) -> list[str]:
+        """For jobber som ikke tåler å kjøres to ganger: de som var i gang, feiler. Ventende står."""
+        with self._tx() as db:
+            jobber = [r["jobb_id"] for r in db.execute(
+                "SELECT jobb_id FROM jobber WHERE tilstand IN ('kjører', 'forbereder')")]
+            db.execute("UPDATE jobber SET tilstand = 'feilet', ferdig = ?, feilmelding = ?"
+                       " WHERE tilstand IN ('kjører', 'forbereder')", (time.time(), melding))
+            return jobber
 
     def oppdater(self, jobb_id: str, **felter: Any) -> None:
         if not felter:

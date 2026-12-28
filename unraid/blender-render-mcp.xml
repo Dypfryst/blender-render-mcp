@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>blender-render-mcp</Name>
-  <Repository>ghcr.io/dypfryst/blender-render-mcp:0.2.0</Repository>
+  <Repository>ghcr.io/dypfryst/blender-render-mcp:0.3.0</Repository>
   <Registry>https://github.com/Dypfryst/blender-render-mcp/pkgs/container/blender-render-mcp</Registry>
   <Network>bridge</Network>
   <MyIP/>
@@ -39,6 +39,8 @@
   <Config Name="MIN_FREE_GB" Target="MIN_FREE_GB" Default="50" Mode="" Description="Minste ledige plass i GB på sharen før en ny jobb tas imot." Type="Variable" Display="advanced" Required="false" Mask="false">50</Config>
   <Config Name="MIN_FREE_VRAM_GB" Target="MIN_FREE_VRAM_GB" Default="6" Mode="" Description="Er mindre grafikkminne ledig ved start, vises en advarsel i status. Jobben kjører likevel." Type="Variable" Display="advanced" Required="false" Mask="false">6</Config>
   <Config Name="ALLOW_CPU" Target="ALLOW_CPU" Default="false" Mode="" Description="true = render på prosessoren hvis GPU-en ikke finnes. false = jobben feiler i stedet (anbefalt)." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="MAX_BUILD_MINUTES" Target="MAX_BUILD_MINUTES" Default="120" Mode="" Description="Største lengde på én bygge-jobb i minutter." Type="Variable" Display="advanced" Required="false" Mask="false">120</Config>
+  <Config Name="MAX_BUILD_GB" Target="MAX_BUILD_GB" Default="24" Mode="" Description="Største minnebruk i GB for en bygge-jobb. Går den over, stoppes den." Type="Variable" Display="advanced" Required="false" Mask="false">24</Config>
   <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="Brukeren filene lages som. 99 = nobody, Unraids standard." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Gruppen filene lages som. 100 = users, Unraids standard." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
   <Config Name="UMASK" Target="UMASK" Default="000" Mode="" Description="Rettigheter på nye filer. 000 gir alle lese- og skrivetilgang, som er vanlig på Unraid." Type="Variable" Display="advanced" Required="false" Mask="false">000</Config>

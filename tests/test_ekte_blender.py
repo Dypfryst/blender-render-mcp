@@ -87,3 +87,53 @@ def test_manglende_tekstur_avvises(miljo):
                    check=True, capture_output=True)
     with pytest.raises(Avvist, match="borte"):
         tj.send_render(r"Z:\prosjekter\test\mangler.blend")
+
+
+HUS = """
+import bpy
+from byggmiljo import sti, lagre
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bilde = bpy.data.images.load(sti(r"B:\\prosjekter\\test\\teksturer\\rutenett.png"))
+mat = bpy.data.materials.new("Vegg")
+mat.use_nodes = True
+node = mat.node_tree.nodes.new("ShaderNodeTexImage")
+node.image = bilde
+mat.node_tree.links.new(node.outputs[0], mat.node_tree.nodes["Principled BSDF"].inputs[0])
+bpy.ops.mesh.primitive_cube_add(size=2)
+bpy.context.object.data.materials.append(mat)
+bpy.ops.object.light_add(type="SUN", location=(3, -3, 5))
+bpy.ops.object.camera_add(location=(6, -6, 4), rotation=(1.1, 0, 0.785))
+bpy.context.scene.camera = bpy.context.object
+bpy.context.scene.render.engine = "CYCLES"
+bpy.context.scene.render.resolution_x = bpy.context.scene.render.resolution_y = 64
+lagre("hus.blend")
+resultat = {"objekter": len(bpy.data.objects), "bilde": bilde.filepath}
+"""
+
+
+def test_bygg_og_rendre_uten_pc(miljo):
+    """Modellen bygges i jobben, og filen den lagrer, går rett til send_render."""
+    tj, prosjekt = miljo
+    teksturer = prosjekt / "teksturer"
+    tj.bygger.start()
+    svar = tj.bygg(prosjekt="test", vent_sekunder=0, skript=(
+        "import bpy; from byggmiljo import sti\n"
+        "b = bpy.data.images.new('rutenett', 8, 8); b.filepath_raw = sti('teksturer/rutenett.png')\n"
+        "b.file_format = 'PNG'; b.save()"))
+    assert vent(tj, svar["jobb_id"])["tilstand"] == "ferdig", tj.status(svar["jobb_id"])
+    assert (teksturer / "rutenett.png").stat().st_size > 50
+    s = vent(tj, tj.bygg(prosjekt="test", skript=HUS, skript_fil="skript/hus.py")["jobb_id"])
+    assert s["tilstand"] == "ferdig", s
+    assert s["resultat"] == {"objekter": 3, "bilde": "//teksturer/rutenett.png"}
+    assert (prosjekt / "skript" / "hus.py").read_text(encoding="utf-8") == HUS
+    r = tj.send_render("B:\\prosjekter\\test\\hus.blend", motor="CYCLES", bilder="1", samples=1)
+    assert vent(tj, r["jobb_id"])["tilstand"] == "ferdig", tj.status(r["jobb_id"])
+
+
+def test_aapne_fil_og_feil_i_skript(miljo):
+    tj, prosjekt = miljo
+    s = vent(tj, tj.bygg(prosjekt="test", blend_fil="hus.blend",
+                         skript="import bpy\nresultat = sorted(o.type for o in bpy.data.objects)")["jobb_id"])
+    assert s["resultat"] == ["CAMERA", "LIGHT", "MESH"], s
+    s = vent(tj, tj.bygg(prosjekt="test", skript="import bpy\nbpy.data.objects['Finnes ikke']")["jobb_id"])
+    assert s["tilstand"] == "feilet" and "Finnes ikke" in s["feilmelding"] and "linje 2" in s["feilmelding"], s

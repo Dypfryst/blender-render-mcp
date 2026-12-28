@@ -57,7 +57,7 @@ def test_riktig_nokkel_og_verktoy(klient):
     init = kall(klient, "initialize", INIT["params"], 1)
     assert init["result"]["serverInfo"]["name"] == "blender-render"
     verktoy = {v["name"]: v for v in kall(klient, "tools/list")["result"]["tools"]}
-    assert set(verktoy) == {"send_render", "status", "resultat", "koen", "avbryt", "helse"}
+    assert set(verktoy) == {"bygg", "send_render", "status", "resultat", "koen", "avbryt", "helse"}
     # Claude godtar bare [a-zA-Z0-9_-] i verktøy- og parameternavn
     for navn, v in verktoy.items():
         assert re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", navn)

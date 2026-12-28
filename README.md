@@ -4,7 +4,7 @@ Lar Claude sende Blender-renderjobber til RTX 3080 i Unraid-serveren og hente re
 
 - Image: `ghcr.io/dypfryst/blender-render-mcp` (bygges av GitHub Actions når en versjon tagges)
 - Blender: 5.3.1, låst med sjekksum i `Dockerfile`
-- Verktøy for Claude: `send_render`, `status`, `resultat`, `koen`, `avbryt`, `helse`
+- Verktøy for Claude: `bygg` (kjører et Blender-skript, låst til én prosjektmappe), `send_render`, `status`, `resultat`, `koen`, `avbryt`, `helse`
 
 > Verktøyet for køen heter `koen` og parameteren `opplosning_prosent` (uten ø), fordi Claude bare godtar a–z, 0–9, `_` og `-` i verktøy- og parameternavn.
 

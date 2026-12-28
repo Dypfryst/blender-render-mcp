@@ -25,6 +25,9 @@ class Config:
     min_free_gb: float = 50
     min_free_vram_gb: float = 6
     allow_cpu: bool = False
+    max_build_minutes: float = 120
+    max_build_gb: float = 24
+    bygg_uten_sperre: bool = False  # bare til feilsøking: skriptene når da alt containeren når
     blender_bin: str = "blender"
     app_dir: str = field(default_factory=lambda: os.path.dirname(os.path.abspath(__file__)))
 
@@ -35,6 +38,18 @@ class Config:
     @property
     def render_dir(self) -> str:
         return os.path.join(self.data_dir, "render")
+
+    @property
+    def bygg_db(self) -> str:
+        return os.path.join(self.config_dir, "bygg.db")
+
+    @property
+    def bygg_dir(self) -> str:
+        return os.path.join(self.render_dir, "bygg")
+
+    @property
+    def prosjekter_dir(self) -> str:
+        return os.path.join(self.data_dir, "prosjekter")
 
     @classmethod
     def fra_miljo(cls, miljo: dict[str, str] | None = None) -> "Config":
@@ -53,5 +68,8 @@ class Config:
         c.min_free_gb = float(m.get("MIN_FREE_GB", c.min_free_gb))
         c.min_free_vram_gb = float(m.get("MIN_FREE_VRAM_GB", c.min_free_vram_gb))
         c.allow_cpu = _bool(m.get("ALLOW_CPU", "false"))
+        c.max_build_minutes = float(m.get("MAX_BUILD_MINUTES", c.max_build_minutes))
+        c.max_build_gb = float(m.get("MAX_BUILD_GB", c.max_build_gb))
+        c.bygg_uten_sperre = _bool(m.get("BYGG_UTEN_SPERRE", "false"))
         c.blender_bin = m.get("BLENDER_BIN", c.blender_bin)
         return c

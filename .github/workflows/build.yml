@@ -55,6 +55,12 @@ jobs:
             --entrypoint sh blender-render-mcp:test -c \
             "/opt/venv/bin/pip install -q pytest==9.1.1 httpx==0.28.1 && cd /app && /opt/venv/bin/python -m pytest -v -p no:cacheprovider tests"
 
+      - name: Kjør bygge-testene som bruker 99, slik containeren kjører på Unraid
+        run: |
+          docker run --rm -v "$PWD/tests:/app/tests:ro" -e BLENDER_TEST=blender -e ALLOW_CPU=true \
+            --entrypoint sh blender-render-mcp:test -c \
+            "/opt/venv/bin/pip install -q pytest==9.1.1 httpx==0.28.1 && cd /app && HOME=/tmp setpriv --reuid=99 --regid=100 --clear-groups /opt/venv/bin/python -m pytest -v -rs -p no:cacheprovider tests/test_bygg.py tests/test_ekte_blender.py"
+
       - name: Sjekk at containeren starter og krever nøkkel
         run: |
           mkdir -p /tmp/data /tmp/config && chmod 777 /tmp/data /tmp/config
@@ -70,6 +76,7 @@ jobs:
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"helse","arguments":{}}}')
           echo "$svar"
           echo "$svar" | grep -q "Blender 5.3"
+          docker logs rendertest | grep -q "'klar': True"
           docker rm -f rendertest
 
       - name: Versjonsnavn for imaget

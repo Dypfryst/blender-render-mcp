@@ -1,5 +1,14 @@
 # Endringslogg
 
+## 0.3.0 – ikke utgitt
+
+- Nytt verktøy `bygg`: kjører et Python-skript i Blender på serveren, så modeller kan bygges uten Blender på PC-en. Egen kø ved siden av renderkøen.
+- Skriptet låses med Landlock til én prosjektmappe, uten TCP og uten tilgang til resten av delingen, oppsettet eller nøkkelen. Mangler Landlock i kjernen, er bygging av.
+- SPEC-en sa før at ingen verktøy tar imot fritt Python. Det gjelder nå alle unntatt `bygg`.
+- `status`, `resultat`, `avbryt` og `koen` dekker også bygge-jobber. `helse` viser versjonen og om bygging er klar.
+- `MCP_TOKEN` arves ikke lenger av Blender-prosessene.
+- Nye innstillinger: `MAX_BUILD_MINUTES`, `MAX_BUILD_GB` og `BYGG_UTEN_SPERRE`. Standardverdiene holder, så malen på Unraid trenger bare nytt versjonsnummer.
+
 ## 0.2.0 – 2026-12-17
 
 - Blender 5.3.1, låst med sjekksum. Samme versjon skal brukes på PC-en.
