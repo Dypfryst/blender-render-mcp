@@ -32,10 +32,9 @@ def kommando(cfg: Config, blender: list[str], inn: dict, mappe: str, skript_fil:
         "BYGG_UT": f"{mappe}/ut", "BYGG_LAGRE_SOM": inn["lagre_som"], "BYGG_ARG": json.dumps(inn["argumenter"]),
         "BYGG_SKRIPT": skript_fil, "BYGG_DATA": cfg.data_dir, "BYGG_WIN": cfg.win_prefix, "BYGG_UNC": cfg.unc_prefix,
     }
-    if not laas:
-        return kall, miljo
     programmer = {os.path.dirname(os.path.realpath(shutil.which(d) or d)) for d in blender}
     oppsett = {
+        "landlock": laas,
         "les": [*SYSTEMMAPPER, app, sys.prefix, sys.base_prefix, *sorted(programmer), cfg.prosjekter_dir, skript_fil],
         "skriv": [inn["prosjekt"], f"{mappe}/ut", f"{mappe}/tmp", "/dev/null", "/dev/shm"],
     }
@@ -55,7 +54,7 @@ def kjor(cfg: Config, blender: list[str], inn: dict, mappe: str, skript_fil: str
                                cwd=inn["prosjekt"], start_new_session=True)
     leser = threading.Thread(target=_les_logg, args=(prosess, logg, funn), daemon=True)
     leser.start()
-    stoppet, avbrutt = None, False
+    stoppet, avbrutt, sist_disk = None, False, start
     while True:
         try:
             prosess.wait(0.25)
@@ -68,6 +67,9 @@ def kjor(cfg: Config, blender: list[str], inn: dict, mappe: str, skript_fil: str
             stoppet = f"Skriptet gikk lenger enn {inn['maks_minutter']:g} min og ble stoppet."
         elif (gb := _minne_gb(prosess.pid)) > cfg.max_build_gb:
             stoppet = f"Skriptet brukte {gb:.0f} GB minne, over grensen på {cfg.max_build_gb:g} GB (MAX_BUILD_GB)."
+        elif time.time() - sist_disk > 3:
+            sist_disk = time.time()
+            stoppet = _full_disk(cfg, mappe, inn["prosjekt"])
         if stoppet or avbrutt:
             _drep_gruppe(prosess.pid)
             prosess.wait()
@@ -85,6 +87,30 @@ def kjor(cfg: Config, blender: list[str], inn: dict, mappe: str, skript_fil: str
         return {"ok": False, "avbrutt": False, "feil": stoppet or funn["feil"] or
                 f"Blender stoppet med feilkode {kode}. Se loggradene."}
     return {"ok": True, "avbrutt": False, "feil": None}
+
+
+def _full_disk(cfg: Config, mappe: str, prosjekt: str) -> str | None:
+    if (gb := _stoerrelse_gb(mappe)) > cfg.max_build_ut_gb:
+        return f"Skriptet la {gb:.0f} GB i UT og TMP, over grensen på {cfg.max_build_ut_gb:g} GB (MAX_BUILD_UT_GB)."
+    for sti in (mappe, prosjekt):
+        try:
+            ledig = shutil.disk_usage(sti).free / 1024**3
+        except OSError:
+            continue
+        if ledig < cfg.min_free_gb:
+            return f"Bare {ledig:.0f} GB ledig disk, under grensen på {cfg.min_free_gb:g} GB (MIN_FREE_GB). Skriptet ble stoppet."
+    return None
+
+
+def _stoerrelse_gb(mappe: str) -> float:
+    sum_ = 0
+    for rot, _, navn in os.walk(mappe):
+        for n in navn:
+            try:
+                sum_ += os.lstat(f"{rot}/{n}").st_blocks * 512
+            except OSError:
+                pass
+    return sum_ / 1024**3
 
 
 def _les_logg(prosess: subprocess.Popen, logg, funn: dict) -> None:

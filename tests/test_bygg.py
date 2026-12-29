@@ -63,7 +63,7 @@ def test_bygger_og_svarer_med_en_gang(oppsett):
     "import os; os.truncate(D + '/prosjekter/modellbibliotek/bil.txt', 0)",
     "import os; os.remove(D + '/prosjekter/modellbibliotek/bil.txt')",
     "import os; os.rename(D + '/prosjekter/modellbibliotek/bil.txt', 'bil.txt')",
-    "import os; os.symlink(D + '/backup', 'snarvei'); os.listdir('snarvei')",
+    "import os; os.symlink(D + '/backup', 'snarvei')",
     "import os; os.link(D + '/backup/passord.txt', 'kopi.txt')",
     "import os; os.listdir(D + '/../config')",
     "import subprocess; subprocess.run(['cat', D + '/backup/passord.txt'], check=True)",
@@ -217,8 +217,10 @@ def test_bilder_vises_men_lenker_folges_ikke(oppsett, monkeypatch):
         open(maal, "wb").write(b"jpg")
 
     monkeypatch.setattr(modul.media, "forhandsvisning", visning)
-    s = kjor(tj, "import os\nfrom byggmiljo import UT\nopen(UT + '/a.png', 'wb').write(b'x')\n"
-                 "os.symlink('/etc/hostname', UT + '/b.png')\nos.symlink('/etc/hostname', UT + '/resultat.json')")
+    s = kjor(tj, "from byggmiljo import UT\nopen(UT + '/a.png', 'wb').write(b'x')")
+    ut = s["jobbmappe"]["linux"] + "/ut"
+    os.symlink("/etc/hostname", ut + "/b.png")
+    os.symlink("/etc/hostname", ut + "/resultat.json")
     svar, bilder = tj.resultat(s["jobb_id"])
     assert vist == ["a.png"] and len(bilder) == 1
     assert "resultat" not in svar

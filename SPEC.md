@@ -146,6 +146,10 @@ ffmpeg -framerate <filens fps> -i bilde_%04d.png -c:v libx264 -pix_fmt yuv420p -
 | Nettverk | Ikke noe | Ikke TCP, men UDP |
 | Resten av delingen, `/config`, nøkkelen, skjermkortet | Nei | Nei |
 
+**Lenker.** Uansett lås kan et skript ikke lage symbolske lenker (seccomp). Ellers kunne en lenke i `prosjekter` blitt fulgt av Samba ut til andre steder på serveren.
+
+**Disk.** Et skript stoppes når det har over `MAX_BUILD_UT_GB` i `UT` og `TMP`, eller når ledig disk kommer under `MIN_FREE_GB`.
+
 **Byggecontaineren** er samme image, startet med argumentet `bygger` og malen `unraid/blender-bygg.xml`: ingen nett, bruker 99:100, skrivebeskyttet, ingen rettigheter (`--cap-drop=ALL`) og 24 GB minne. Den har tre mapper: `prosjekter`, `inn` (bare lesing) og `ut`. Den nekter å starte med nett, nøkkel eller som root.
 
 Jobbene går som filer gjennom `/config/bygg`: render-tjenesten skriver `inn/<jobb>.json`, og containeren svarer i `ut/<jobb>/`. Fjernes jobbfilen, stoppes skriptet. Et skript kan endre alt i `ut`, så render-tjenesten leser bare vanlige filer der, uten å følge lenker og med størrelsesgrense. Containeren skriver `ut/_puls.json` hvert annet sekund. Er pulsen over 20 sekunder gammel, regnes den som stoppet.
@@ -194,6 +198,7 @@ Alt styres med miljøvariabler i Unraid-malen. Blender-versjonen settes som bygg
 | `NTFY_URL` | tom | Adresse for varsel. Tom = ingen varsling |
 | `MAX_BUILD_MINUTES` | 120 | Største lengde på én bygge-jobb |
 | `MAX_BUILD_GB` | 24 | Største minnebruk for en bygge-jobb |
+| `MAX_BUILD_UT_GB` | 20 | Største mengde filer i `UT` og `TMP` for en bygge-jobb |
 | `BYTTE_DIR` | `<CONFIG_DIR>/bygg` | Mappen filene til og fra byggecontaineren går gjennom |
 | `BYGG_UTEN_SPERRE` | false | Bare til feilsøking, se Bygging |
 | `MAX_JOB_HOURS` | 12 | Største lengde på én jobb |

@@ -1,11 +1,14 @@
-"""Låser en prosess til bestemte mapper med Landlock, og starter så programmet den skal kjøre.
+"""Låser en prosess, og starter så programmet den skal kjøre.
 
     python sperre.py <oppsett.json> <program> [argumenter]
 
-oppsett.json: {"les": [stier], "skriv": [stier]}
+oppsett.json: {"landlock": ja/nei, "les": [stier], "skriv": [stier]}
 
-Sperren settes av prosessen selv, uten root, og kan ikke løsnes igjen. Den arves av alt
-prosessen starter. Etterpå kan den
+Låsene settes av prosessen selv, uten root, og kan ikke løsnes igjen. De arves av alt prosessen
+starter. Prosessen kan aldri lage symbolske lenker (seccomp). En lenke i prosjektmappen kunne
+ellers blitt fulgt av Samba eller andre programmer på serveren, ut av prosjektene.
+
+Med Landlock kan den i tillegg
   - bare lese stiene i «les» og «skriv», og bare endre filer i «skriv»
   - ikke bruke TCP (verken koble til eller lytte)
   - ikke lese minnet eller miljøvariablene til andre prosesser, og ikke stoppe dem
@@ -18,7 +21,9 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import platform
 import resource
+import struct
 import sys
 
 MINSTE_ABI = 4  # Linux 6.7: filer, trunkering og TCP
@@ -67,6 +72,34 @@ def skjul_prosess() -> None:
         _libc().prctl(_DUMPABLE, 0, 0, 0, 0)
 
 
+def nekt_lenker() -> None:
+    """Seccomp-filter: symlink, symlinkat og io_uring (som kan lage lenker utenom) gir EPERM."""
+    maskin = platform.machine()
+    if maskin == "x86_64":
+        arkitektur, nekt = 0xC000003E, (88, 266, 425, 426, 427)
+    elif maskin == "aarch64":
+        arkitektur, nekt = 0xC00000B7, (36, 425, 426, 427)
+    else:
+        raise SperreFeil(f"Kjenner ikke arkitekturen {maskin}.")
+    tillat, avvis = 0x7FFF0000, 0x00050000 | 1  # ALLOW, ERRNO(EPERM)
+    last, lik, stor, svar = 0x20, 0x15, 0x35, 0x06
+    antall = len(nekt)
+    # Hoppene går til siste linje (avvis) ved feil arkitektur, x32-kall eller et av numrene
+    program = [(last, 0, 0, 4), (lik, 0, antall + 3, arkitektur), (last, 0, 0, 0), (stor, antall + 1, 0, 0x40000000),
+               *[(lik, antall - i, 0, nr) for i, nr in enumerate(nekt)], (svar, 0, 0, tillat), (svar, 0, 0, avvis)]
+    kode = b"".join(struct.pack("HBBI", *steg) for steg in program)
+    lager = ctypes.create_string_buffer(kode, len(kode))
+
+    class Program(ctypes.Structure):
+        _fields_ = [("antall", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+
+    libc = _libc()
+    if libc.prctl(_NO_NEW_PRIVS, 1, 0, 0, 0):
+        raise SperreFeil("Klarte ikke å sette no_new_privs.")
+    if libc.prctl(22, 2, ctypes.byref(Program(len(program), ctypes.addressof(lager))), 0, 0):
+        raise SperreFeil(f"Klarte ikke å sperre for lenker: {os.strerror(ctypes.get_errno())}")
+
+
 def sperr(les: list[str], skriv: list[str]) -> None:
     versjon = abi()
     if versjon < MINSTE_ABI:
@@ -102,7 +135,9 @@ def main() -> None:
     try:
         with open(sys.argv[1], encoding="utf-8") as f:
             oppsett = json.load(f)
-        sperr(oppsett["les"], oppsett["skriv"])
+        nekt_lenker()
+        if oppsett["landlock"]:
+            sperr(oppsett["les"], oppsett["skriv"])
     except (OSError, SperreFeil) as feil:
         print(f"SPERRE-FEIL: {feil}", flush=True)
         sys.exit(SPERRE_FEIL)

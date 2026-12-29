@@ -4,6 +4,8 @@
 
 - Bygging virker på Unraid. Kjernen der mangler Landlock, så 0.3.0 slo byggingen av. Nå kjører skriptene i en egen container, `blender-bygg`, uten nett, nøkkel og skjermkort, og bare med prosjektmappene.
 - I byggecontaineren kan et skript endre alle prosjektene, ikke bare det valgte.
+- Skript kan ikke lage symbolske lenker, så ingen lenke kan peke ut av prosjektene.
+- Skript stoppes når de fyller disken (`MAX_BUILD_UT_GB` og `MIN_FREE_GB`).
 - Ny mal: `unraid/blender-bygg.xml`. De to containerne skal ha samme versjon. `helse` advarer hvis de ikke har det.
 - `helse` viser hvilken lås som gjelder.
 

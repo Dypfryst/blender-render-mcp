@@ -126,13 +126,14 @@ resultat = {
  'config': prov(lambda: os.listdir('/config')),
  'inn': prov(lambda: open('/bytte/inn/ny.json', 'w')),
  'app': prov(lambda: open('/app/app/x.py', 'w')),
+ 'lenke': prov(lambda: os.symlink('/etc', '/data/prosjekter/hus/lenke')),
  'tcp': prov(lambda: koble(('1.1.1.1', 443))), 'render': prov(lambda: koble(('172.17.0.1', 8766))), 'udp': prov(udp),
  'miljo1': prov(lambda: open('/proc/1/environ').read()), 'drep1': prov(lambda: os.kill(1, 9)),
  'caps': [l.split()[1] for l in open('/proc/self/status') if l.startswith('CapEff')][0]}
 """)
 u = s["resultat"]
 sjekk(u["data"] == ["prosjekter"] and u["uid"] == 99 and not u["nokkel"] and int(u["caps"], 16) == 0, "bare prosjektene, som bruker 99, uten nøkkel og rettigheter")
-for navn in ("backup", "config", "inn", "app", "tcp", "render", "udp", "miljo1"):
+for navn in ("backup", "config", "inn", "app", "lenke", "tcp", "render", "udp", "miljo1"):
     sjekk(u[navn].startswith("STOPPET"), f"stoppet: {navn}")
 s = bygg("""
 import os

@@ -115,6 +115,19 @@ def _drep_resten() -> None:
             return
 
 
+def aktive_nett(rot: str = "/sys/class/net") -> list[str]:
+    """Nettverkskort som er slått på, utenom lo. Mappen har også filer (bonding_masters) og tunneler som er av."""
+    aktive = []
+    for navn in sorted(os.listdir(rot)) if os.path.isdir(rot) else []:
+        try:
+            with open(f"{rot}/{navn}/flags", encoding="ascii") as f:
+                if navn != "lo" and int(f.read(), 16) & 1:
+                    aktive.append(navn)
+        except NotADirectoryError:
+            continue
+    return aktive
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", stream=sys.stdout)
     cfg = Config.fra_miljo()
@@ -133,8 +146,8 @@ def main() -> None:
         if os.path.exists(navn):
             log.error("Byggecontaineren har tilgang til %s (%s). Den skal bare ha prosjekter, inn og ut.", navn, hva)
             sys.exit(1)
-    if os.path.isdir("/sys/class/net") and set(os.listdir("/sys/class/net")) - {"lo", "tunl0", "sit0", "ip6tnl0", "gre0", "gretap0", "erspan0", "ip_vti0", "ip6_vti0", "ip6gre0"}:
-        log.error("Byggecontaineren har nettverk. Sett Network til None i malen.")
+    if nett := aktive_nett():
+        log.error("Byggecontaineren har nettverk (%s). Sett Network til None i malen.", ", ".join(nett))
         sys.exit(1)
     bygger = Bygger(cfg)
     signal.signal(signal.SIGTERM, lambda *_: os._exit(0))

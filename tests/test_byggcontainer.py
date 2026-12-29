@@ -1,7 +1,6 @@
 """Bygging gjennom byggecontaineren: filutvekslingen, uten Landlock slik det er på Unraid.
 Selve containeren prøves av containerprove.py i GitHub Actions."""
 
-import json
 import os
 import sys
 import threading
@@ -11,7 +10,7 @@ import pytest
 
 from app import bytte, sperre
 from app import bygg as byggmodul
-from app.byggcontainer import Bygger
+from app.byggcontainer import Bygger, aktive_nett
 from app.config import Config
 from app.ko import Ko
 from app.renderer import Renderprosess
@@ -108,19 +107,55 @@ def test_omstart_kjorer_ikke_om_igjen(oppsett):
 
 
 @pytest.mark.parametrize("skript", [
-    "os.symlink(H, UT + '/a.png'); os.symlink(H, UT + '/resultat.json')",
-    "os.rmdir(UT); os.symlink(os.path.dirname(H), UT)",
-    "os.remove(J + '/logg.txt'); os.symlink(H, J + '/logg.txt')",
-    "os.mkfifo(UT + '/a.png')",
+    "os.symlink('/etc', 'ut')",
+    "os.symlink('hus', '../annet')",
+    "import subprocess; subprocess.run(['ln', '-s', '/etc', 'ut'], check=True)",
+    "import ctypes; l = ctypes.CDLL(None, use_errno=True); l.symlink(b'/etc', b'ut') and os.strerror(1/0)",
 ])
-def test_lenker_fra_skriptet_folges_ikke(oppsett, skript):
-    cfg, tj, container, tmp = oppsett
+def test_skript_kan_ikke_lage_lenker(oppsett, skript):
+    _, tj, container, tmp = oppsett
     start(container, tj)
-    s = kjor(tj, f"import os\nfrom byggmiljo import UT\nJ = os.path.dirname(UT)\nH = {str(tmp / 'hemmelig.txt')!r}\n{skript}")
-    svar, bilder = tj.resultat(s["jobb_id"])
-    assert bilder == [] and "hemmelig" not in json.dumps(svar.get("resultat")) + "".join(svar["siste_loggrader"])
-    for rot, _, navn in os.walk(s["jobbmappe"]["linux"]):
-        for n in navn:
-            assert not os.path.islink(f"{rot}/{n}") and b"hemmelig\n" not in open(f"{rot}/{n}", "rb").read().splitlines()
-            assert open(f"{rot}/{n}", "rb").read() != b"hemmelig"
-    assert (tmp / "hemmelig.txt").read_text() == "hemmelig"
+    s = kjor(tj, "import os\nopen('a', 'w').close(); os.link('a', 'b'); os.rename('b', 'c')\n" + skript)
+    assert s["tilstand"] == "feilet", s
+    assert sorted(os.listdir(tmp / "data/prosjekter")) == ["hus"]
+    assert sorted(os.listdir(tmp / "data/prosjekter/hus")) == ["a", "c"]
+
+
+def test_lenker_i_ut_folges_ikke(tmp_path):
+    """Skulle det likevel finnes lenker, leser render-tjenesten ikke gjennom dem."""
+    hemmelig = tmp_path / "hemmelig.txt"
+    hemmelig.write_text('{"a": 1}')
+    ut = tmp_path / "ut"
+    (ut / "j").mkdir(parents=True)
+    os.symlink(hemmelig, ut / "j" / "svar.json")
+    os.symlink(tmp_path, ut / "k")
+    os.mkfifo(ut / "j" / "fifo")
+    (ut / "j" / "stor").write_bytes(b"x" * 100)
+    assert bytte.les_json(str(ut), "j", "svar.json") is None
+    assert bytte.les_trygt(str(ut), "k", "hemmelig.txt", maks=100) is None
+    assert bytte.les_trygt(str(ut), "j", "fifo", maks=100) is None
+    assert bytte.les_trygt(str(ut), "j", "stor", maks=99) is None
+    assert bytte.les_trygt(str(ut), "j", "stor", maks=100) == b"x" * 100
+    assert bytte.filnavn(str(ut), "k") == []
+
+
+def test_diskgrense(oppsett):
+    _, tj, container, _ = oppsett
+    container.cfg.max_build_ut_gb = 0.01
+    start(container, tj)
+    s = kjor(tj, "import time\nfrom byggmiljo import UT\nopen(UT + '/x', 'wb').write(b'x' * 30_000_000)\ntime.sleep(30)")
+    assert "MAX_BUILD_UT_GB" in s["feilmelding"], s
+    container.cfg.max_build_ut_gb, container.cfg.min_free_gb = 20, 10**9
+    s = kjor(tj, "import time; time.sleep(30)")
+    assert "MIN_FREE_GB" in s["feilmelding"], s
+
+
+def test_nettsjekk(tmp_path):
+    (tmp_path / "bonding_masters").write_text("")  # finnes på Unraid også uten nett
+    for navn, flagg in (("lo", "0x9"), ("tunl0", "0x80")):
+        (tmp_path / navn).mkdir()
+        (tmp_path / navn / "flags").write_text(flagg + "\n")
+    assert aktive_nett(str(tmp_path)) == []
+    (tmp_path / "eth0").mkdir()
+    (tmp_path / "eth0" / "flags").write_text("0x1003\n")
+    assert aktive_nett(str(tmp_path)) == ["eth0"]
