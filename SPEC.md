@@ -133,17 +133,22 @@ ffmpeg -framerate <filens fps> -i bilde_%04d.png -c:v libx264 -pix_fmt yuv420p -
 
 `bygg` kjører et Python-skript i Blender på prosessoren, i egen kø (`/config/bygg.db`) og egen tråd, så bygging og rendering går samtidig. Jobbmappen er `/data/render/bygg/bygg-<dato>_<nr>_<navn>/`.
 
-**Sperren.** `sperre.py` låser prosessen med Landlock i Linux-kjernen før Blender starter. Den krever ikke root, kan ikke løsnes og arves av alt skriptet starter.
+**Låsen.** Byggeskript kjøres aldri uten en lås. Tjenesten velger selv, og `helse` sier hvilken som gjelder:
 
-| Skriptet kan | Skriptet kan ikke |
-| --- | --- |
-| Lese alt under `/data/prosjekter` | Lese resten av `/data`, eller `/config` |
-| Skrive og slette i det valgte prosjektet og jobbens `ut` og `tmp` | Endre andre prosjekter |
-| Bruke prosessoren, opptil `MAX_BUILD_GB` minne | Bruke TCP eller skjermkortet, eller lese miljøet til tjenesten |
+1. **Byggecontaineren** `blender-bygg` når den er i live. Dette er løsningen på Unraid.
+2. **Landlock** i Linux-kjernen (ABI 4, Linux 6.7) når containeren ikke kjører.
+3. Ingen av delene: bygging er av. `BYGG_UTEN_SPERRE=true` slår av det siste kravet og er bare til feilsøking. Kjernen i Unraid 7.4.1 mangler Landlock.
 
-Kravet er Landlock ABI 4 (Linux 6.7). Mangler det, er bygging av, og `helse` sier det. `BYGG_UTEN_SPERRE=true` slår av kravet og er bare til feilsøking, fordi skriptet da når alt containeren når.
+| Skriptet kan | Byggecontaineren | Landlock |
+| --- | --- | --- |
+| Lese | Alt under `prosjekter` | Alt under `prosjekter` |
+| Endre og slette | Alle prosjektene | Bare det valgte prosjektet |
+| Nettverk | Ikke noe | Ikke TCP, men UDP |
+| Resten av delingen, `/config`, nøkkelen, skjermkortet | Nei | Nei |
 
-Kjente hull: UDP er ikke stengt, metadata som rettigheter på filer kan endres, og en jobb kan fylle disken. Som root (PUID 0) er sperren svakere. Et skript kan slette innhold i prosjektet det er gitt.
+**Byggecontaineren** er samme image, startet med argumentet `bygger` og malen `unraid/blender-bygg.xml`: ingen nett, bruker 99:100, skrivebeskyttet, ingen rettigheter (`--cap-drop=ALL`) og 24 GB minne. Den har tre mapper: `prosjekter`, `inn` (bare lesing) og `ut`. Den nekter å starte med nett, nøkkel eller som root.
+
+Jobbene går som filer gjennom `/config/bygg`: render-tjenesten skriver `inn/<jobb>.json`, og containeren svarer i `ut/<jobb>/`. Fjernes jobbfilen, stoppes skriptet. Et skript kan endre alt i `ut`, så render-tjenesten leser bare vanlige filer der, uten å følge lenker og med størrelsesgrense. Containeren skriver `ut/_puls.json` hvert annet sekund. Er pulsen over 20 sekunder gammel, regnes den som stoppet.
 
 **Omstart og feil.** En jobb som var i gang ved omstart, settes til feilet og kjøres ikke om igjen, fordi skriptet kan ha rukket å endre filer. Ventende jobber blir stående.
 
@@ -169,7 +174,7 @@ Tjenesten er bare tilgjengelig på hjemmenettet og krever en hemmelig nøkkel p�
 - Porten åpnes ikke mot internett og legges ikke bak Nginx Proxy Manager.
 - Alle stier normaliseres og må ligge under `/data`. `..` og symbolske lenker ut av mappen avvises.
 - Blender kjøres med `--disable-autoexec`, så skript som ligger inne i .blend-filer ikke kjøres. Bruker filen drivere med Python-uttrykk som ikke er enkle (`driver.is_simple_expression` er usann), skal `send_render` advare om at de ikke blir evaluert.
-- Bare `bygg` tar imot Python, og skriptet kjører alltid bak sperren i «Bygging». Ingen verktøy tar imot skallkommandoer.
+- Bare `bygg` tar imot Python, og skriptet kjører alltid bak låsen i «Bygging». Ingen verktøy tar imot skallkommandoer.
 - `MCP_TOKEN` fjernes fra miljøet ved start, så ingen Blender-prosess arver den.
 - Containeren kjører som `PUID`/`PGID` 99/100, ikke privilegert.
 
@@ -189,6 +194,7 @@ Alt styres med miljøvariabler i Unraid-malen. Blender-versjonen settes som bygg
 | `NTFY_URL` | tom | Adresse for varsel. Tom = ingen varsling |
 | `MAX_BUILD_MINUTES` | 120 | Største lengde på én bygge-jobb |
 | `MAX_BUILD_GB` | 24 | Største minnebruk for en bygge-jobb |
+| `BYTTE_DIR` | `<CONFIG_DIR>/bygg` | Mappen filene til og fra byggecontaineren går gjennom |
 | `BYGG_UTEN_SPERRE` | false | Bare til feilsøking, se Bygging |
 | `MAX_JOB_HOURS` | 12 | Største lengde på én jobb |
 | `MAX_FRAME_MINUTES` | 60 | Lengste tid uten nytt bilde |

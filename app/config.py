@@ -27,6 +27,7 @@ class Config:
     allow_cpu: bool = False
     max_build_minutes: float = 120
     max_build_gb: float = 24
+    bytte_dir: str = ""  # tom = <config_dir>/bygg. Byggecontaineren har den på /bytte
     bygg_uten_sperre: bool = False  # bare til feilsøking: skriptene når da alt containeren når
     blender_bin: str = "blender"
     app_dir: str = field(default_factory=lambda: os.path.dirname(os.path.abspath(__file__)))
@@ -46,6 +47,14 @@ class Config:
     @property
     def bygg_dir(self) -> str:
         return os.path.join(self.render_dir, "bygg")
+
+    @property
+    def bytte_inn(self) -> str:
+        return os.path.join(self.bytte_dir or os.path.join(self.config_dir, "bygg"), "inn")
+
+    @property
+    def bytte_ut(self) -> str:
+        return os.path.join(self.bytte_dir or os.path.join(self.config_dir, "bygg"), "ut")
 
     @property
     def prosjekter_dir(self) -> str:
@@ -70,6 +79,7 @@ class Config:
         c.allow_cpu = _bool(m.get("ALLOW_CPU", "false"))
         c.max_build_minutes = float(m.get("MAX_BUILD_MINUTES", c.max_build_minutes))
         c.max_build_gb = float(m.get("MAX_BUILD_GB", c.max_build_gb))
+        c.bytte_dir = m.get("BYTTE_DIR", c.bytte_dir)
         c.bygg_uten_sperre = _bool(m.get("BYGG_UTEN_SPERRE", "false"))
         c.blender_bin = m.get("BLENDER_BIN", c.blender_bin)
         return c

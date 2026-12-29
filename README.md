@@ -51,6 +51,16 @@ Installasjonen tar under en time når imaget er bygget. Forutsetninger: den nye 
    ```
 8. **Start og sjekk.** Apply, og åpne loggen fra Docker-oversikten. Den skal vise GPU-navnet og at serveren lytter på port 8765. Slå på autostart.
 
+### Byggecontaineren
+
+`bygg` trenger en egen container på Unraid, fordi kjernen der mangler Landlock. Den bruker samme image.
+
+1. Start `blender-render-mcp` i samme versjon først. Den lager mappene `bygg/inn` og `bygg/ut` i `/config`.
+2. Kopier `unraid/blender-bygg.xml` til `/boot/config/plugins/dockerMan/templates-user/my-blender-bygg.xml`, og opprett containeren fra malen. Ikke legg til flere mapper, nett eller `--runtime=nvidia`.
+3. `helse` skal vise `"klar": true` og «egen container uten nett» under `bygg`.
+
+Ved oppgradering byttes versjonen i begge malene.
+
 ### D. Koble til Claude
 
 9. **Claude Code.** I PowerShell på PC-en:

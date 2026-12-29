@@ -7,6 +7,16 @@ PGID="${PGID:-100}"
 umask "${UMASK:-000}"
 CONFIG_DIR="${CONFIG_DIR:-/config}"
 
+# Byggecontaineren: samme image, uten nett, nøkkel og /config. Startes som 99:100 med --user.
+if [ "$1" = "bygger" ]; then
+    export HOME=/tmp BYTTE_DIR="${BYTTE_DIR:-/bytte}" CONFIG_DIR=/finnes-ikke
+    if [ "$(id -u)" = "0" ]; then
+        echo "Byggecontaineren skal ikke kjøre som root. Legg --user=99:100 i Extra Parameters." >&2
+        exit 1
+    fi
+    exec /opt/venv/bin/python -m app.byggcontainer
+fi
+
 # Blender lagrer innstillinger og kompilerte GPU-kjerner i $HOME. Legges i /config,
 # så OPTIX-kjernene ikke må kompileres på nytt etter hver omstart.
 export HOME="${CONFIG_DIR}/home"

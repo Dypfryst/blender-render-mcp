@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>blender-bygg</Name>
+  <Repository>ghcr.io/dypfryst/blender-render-mcp:0.3.1</Repository>
+  <Registry>https://github.com/Dypfryst/blender-render-mcp/pkgs/container/blender-render-mcp</Registry>
+  <Network>none</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Dypfryst/blender-render-mcp</Support>
+  <Project>https://github.com/Dypfryst/blender-render-mcp</Project>
+  <Overview>Bygger 3D-modeller med Blender for render-tjenesten. Samme image som blender-render-mcp, men uten nettverk, nøkkel og skjermkort, og bare med prosjektmappene. Containeren er låsen rundt byggeskriptene, så ikke gi den flere mapper. Må ha samme versjon som blender-render-mcp, og startes etter den.</Overview>
+  <Category>Tools: MediaApp:Photos</Category>
+  <WebUI/>
+  <TemplateURL>https://raw.githubusercontent.com/Dypfryst/blender-render-mcp/main/unraid/blender-bygg.xml</TemplateURL>
+  <Icon>https://download.blender.org/branding/blender_logo_socket.png</Icon>
+  <ExtraParams>--user=99:100 --read-only --tmpfs=/tmp --cap-drop=ALL --security-opt=no-new-privileges --memory=24g --pids-limit=1024</ExtraParams>
+  <PostArgs>bygger</PostArgs>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires>blender-render-mcp i samme versjon må ha startet én gang, så mappene inn og ut finnes.</Requires>
+  <Config Name="Prosjekter" Target="/data/prosjekter" Default="/mnt/user/blender/prosjekter" Mode="rw" Description="Bare mappen prosjekter, aldri hele delingen blender." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/blender/prosjekter</Config>
+  <Config Name="Jobber inn" Target="/bytte/inn" Default="/mnt/user/appdata/blender-render-mcp/bygg/inn" Mode="ro" Description="Jobbene fra render-tjenesten. Skal være skrivebeskyttet." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/blender-render-mcp/bygg/inn</Config>
+  <Config Name="Svar ut" Target="/bytte/ut" Default="/mnt/user/appdata/blender-render-mcp/bygg/ut" Mode="rw" Description="Logg og resultater tilbake til render-tjenesten." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/blender-render-mcp/bygg/ut</Config>
+</Container>

@@ -61,8 +61,8 @@ def lag_mcp(tjeneste: Tjeneste) -> MCPServer:
     @mcp.tool(
         description=(
             "Kjører et Python-skript (bpy) i Blender på serveren for å bygge, endre, granske eller kontrollere 3D-filer. "
-            "Trenger ikke Blender på PC-en. Skriptet kan lese alt under prosjekter, men bare skrive i prosjektet som er "
-            "valgt, og har verken nettverk eller skjermkort: bilder rendres med send_render etterpå. "
+            "Trenger ikke Blender på PC-en. Skriptet kan lese alt under prosjekter, men skal bare skrive i prosjektet som er "
+            "valgt (helse viser hvor strengt det er låst), og har verken nettverk eller skjermkort: bilder rendres med send_render etterpå. "
             "Nyttig i skriptet: «from byggmiljo import sti, lagre, PROSJEKT, UT». sti() oversetter B:\\-stier, og "
             "lagre('scene.blend') lagrer i prosjektet med relative stier. Bibliotekene ligger i "
             "/data/prosjekter/modellbibliotek og teksturbibliotek. Velg dem bare som prosjekt når noe skal legges til der. "

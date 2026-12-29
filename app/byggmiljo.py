@@ -1,4 +1,4 @@
-"""Hjelp til byggeskript. Kjøres i Blenders Python: «from byggmiljo import sti, lagre».
+r"""Hjelp til byggeskript. Kjøres i Blenders Python: «from byggmiljo import sti, lagre».
 
     sti(r"B:\prosjekter\modellbibliotek")  -> /data/prosjekter/modellbibliotek
     lagre("hus.blend")                     -> lagrer i prosjektmappen med relative stier

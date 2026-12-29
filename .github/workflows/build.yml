@@ -4,7 +4,7 @@ name: Test og bygg
 # Imaget bygges og testes på main, og publiseres til ghcr.io når en versjon tagges (v0.1.0).
 on:
   push:
-    branches: [main]
+    branches: [main, "prove/**"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -78,6 +78,9 @@ jobs:
           echo "$svar" | grep -q "Blender 5.3"
           docker logs rendertest | grep -q "'klar': True"
           docker rm -f rendertest
+
+      - name: Prøv byggecontaineren ved siden av render-tjenesten, uten Landlock slik som på Unraid
+        run: python3 tests/containerprove.py blender-render-mcp:test
 
       - name: Versjonsnavn for imaget
         if: startsWith(github.ref, 'refs/tags/v')

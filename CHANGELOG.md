@@ -1,6 +1,13 @@
 # Endringslogg
 
-## 0.3.0 – ikke utgitt
+## 0.3.1 – 2026-12-29
+
+- Bygging virker på Unraid. Kjernen der mangler Landlock, så 0.3.0 slo byggingen av. Nå kjører skriptene i en egen container, `blender-bygg`, uten nett, nøkkel og skjermkort, og bare med prosjektmappene.
+- I byggecontaineren kan et skript endre alle prosjektene, ikke bare det valgte.
+- Ny mal: `unraid/blender-bygg.xml`. De to containerne skal ha samme versjon. `helse` advarer hvis de ikke har det.
+- `helse` viser hvilken lås som gjelder.
+
+## 0.3.0 – 2026-12-29
 
 - Nytt verktøy `bygg`: kjører et Python-skript i Blender på serveren, så modeller kan bygges uten Blender på PC-en. Egen kø ved siden av renderkøen.
 - Skriptet låses med Landlock til én prosjektmappe, uten TCP og uten tilgang til resten av delingen, oppsettet eller nøkkelen. Mangler Landlock i kjernen, er bygging av.

@@ -11,14 +11,13 @@ import logging
 import os
 import re
 import shutil
-import subprocess
-import sys
 import threading
 import time
 
-from . import media, sperre
+from . import __version__, bytte, media, sperre
 from .config import Config
 from .jobb import siste_linjer, skriv_jobb_json, tid
+from .kjoring import MAKS_LOGG, kjor
 from .ko import AVSLUTTET, Ko
 from .stier import UgyldigSti, begge, sjekk_under_data, til_linux
 
@@ -26,10 +25,11 @@ log = logging.getLogger(__name__)
 
 PREFIKS = "bygg-"
 MAKS_SKRIPT = 1_000_000
-MAKS_LOGG = 20_000_000
+MAKS_UT = 300_000_000
+PULS_SEK = 20
+INGEN_LAAS = ("Bygging er av. Byggecontaineren blender-bygg kjører ikke, og kjernen på serveren mangler Landlock, så "
+              "skriptet kan ikke låses inne. Start blender-bygg, eller bygg på PC-en.")
 MAKS_RESULTAT = 60_000
-SYSTEMMAPPER = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/proc", "/sys/devices/system",
-                "/dev/urandom", "/dev/random", "/dev/zero"]
 _PROSJEKTNAVN = re.compile(r"^[A-Za-z0-9ÆØÅæøå][A-Za-z0-9ÆØÅæøå ._-]{0,79}$")
 
 
@@ -46,7 +46,6 @@ class Byggtjeneste(threading.Thread):
         self.vekk = threading.Event()
         self.stopp_alt = threading.Event()
         self._las = threading.Lock()
-        self._prosess: subprocess.Popen | None = None
         self._jobb_id: str | None = None
         self._avbryt = False
         self._ferdig = threading.Condition()
@@ -90,9 +89,8 @@ class Byggtjeneste(threading.Thread):
             raise ByggAvvist("Skriptet er over 1 MB. Legg data i egne filer.")
         if not 0 < maks_minutter <= self.cfg.max_build_minutes:
             raise ByggAvvist(f"maks_minutter må være mellom 1 og {self.cfg.max_build_minutes:g} (MAX_BUILD_MINUTES).")
-        if not self.cfg.bygg_uten_sperre and sperre.abi() < sperre.MINSTE_ABI:
-            raise ByggAvvist("Serveren kan ikke låse byggeskript til én mappe, fordi Landlock mangler eller er slått av. "
-                             "Bygging er derfor av. Bygg på PC-en, og si fra til Håkon.")
+        if self._modus() is None:
+            raise ByggAvvist(INGEN_LAAS)
         ledig = shutil.disk_usage(self.cfg.data_dir).free / 1024**3
         if ledig < self.cfg.min_free_gb:
             raise ByggAvvist(f"Bare {ledig:.0f} GB ledig, minst {self.cfg.min_free_gb:g} GB kreves (MIN_FREE_GB).")
@@ -117,8 +115,7 @@ class Byggtjeneste(threading.Thread):
         navn = (navn or (os.path.splitext(os.path.basename(fil))[0] if skript_fil.strip() else prosjekt)).strip()
         jobb = self.ko.ny_jobb(navn, inn["skript"], inn, "normal", self.cfg.bygg_dir)
         jid, mappe = jobb["jobb_id"], jobb["mappe"]
-        for under in ("ut", "tmp"):
-            os.makedirs(f"{mappe}/{under}", exist_ok=True)
+        os.makedirs(mappe, exist_ok=True)
         if skript.strip():
             with open(f"{mappe}/skript.py", "w", encoding="utf-8") as f:
                 f.write(skript)
@@ -196,25 +193,34 @@ class Byggtjeneste(threading.Thread):
             with self._las:
                 if self._jobb_id == jid:
                     self._avbryt = True
-                    if self._prosess is not None:
-                        _drep(self._prosess)
         return {"jobb_id": jid, "tilstand": self.ko.hent(jid)["tilstand"],
                 "melding": "Filer skriptet rakk å lagre i prosjektet, blir liggende."}
 
     def helse(self) -> dict:
-        versjon = sperre.abi()
-        ok = versjon >= sperre.MINSTE_ABI
-        tekst = "på" if ok else "mangler"
-        if ok and hasattr(os, "geteuid") and os.geteuid() == 0:
-            tekst = "på, men svakere fordi tjenesten kjører som root. Sett PUID til 99."
-        return {"klar": ok or self.cfg.bygg_uten_sperre, "sperre": tekst, "landlock_abi": versjon,
+        puls, modus = self._puls(), self._modus()
+        tekst = {"container": "egen container uten nett (kan endre alle prosjektene)", "landlock": "Landlock, ett prosjekt",
+                 "uten_sperre": "ingen, BYGG_UTEN_SPERRE er på", None: "ingen, så bygging er av"}[modus]
+        if modus == "landlock" and hasattr(os, "geteuid") and os.geteuid() == 0:
+            tekst += ", men svakere fordi tjenesten kjører som root. Sett PUID til 99."
+        svar = {"klar": modus is not None, "laas": tekst, "landlock_abi": sperre.abi(),
                 "kjorer": self._jobb_id, "i_koen": len(self.ko.ventende())}
+        if puls:
+            svar["byggecontainer"] = str(puls.get("versjon"))[:20]
+            if puls.get("landlock"):
+                svar["laas"] = "egen container uten nett, og Landlock til ett prosjekt"
+            if puls.get("versjon") != __version__:
+                svar["advarsel"] = f"Byggecontaineren har en annen versjon enn render-tjenesten ({__version__}). Oppdater begge."
+        return svar
 
     # --- Kjøring ------------------------------------------------------------------------
 
     def start(self) -> None:
         for jid in self.ko.feil_etter_omstart("Tjenesten startet på nytt mens skriptet kjørte. Se hva som ble lagret, og send jobben på nytt."):
             log.info("Bygge-jobb %s ble stoppet av omstart", jid)
+        for mappe in (self.cfg.bytte_inn, self.cfg.bytte_ut):
+            os.makedirs(mappe, exist_ok=True)
+        for navn in os.listdir(self.cfg.bytte_inn):  # rester fra før omstarten: containeren stopper dem
+            bytte.fjern(f"{self.cfg.bytte_inn}/{navn}")
         super().start()
 
     def stopp(self) -> None:
@@ -239,89 +245,101 @@ class Byggtjeneste(threading.Thread):
                     time.sleep(5)
             finally:
                 with self._las:
-                    self._jobb_id, self._prosess, self._avbryt = None, None, False
+                    self._jobb_id, self._avbryt = None, False
                 with self._ferdig:
                     self._ferdig.notify_all()
-
-    def _kommando(self, jobb: dict) -> tuple[list[str], dict[str, str]]:
-        inn, mappe = jobb["innstillinger"], jobb["mappe"]
-        app = self.cfg.app_dir.replace("\\", "/")
-        blender = [*self.blender, "-b", *([inn["blend_fil"]] if inn["blend_fil"] else []), "--factory-startup",
-                   "--disable-autoexec", "--python-exit-code", "2", "--python", f"{app}/kjor_bygg.py"]
-        # Miljøet bygges fra bunnen, så MCP_TOKEN og de andre innstillingene ikke følger med
-        miljo = {
-            "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "TZ": os.environ.get("TZ", ""),
-            "HOME": f"{mappe}/tmp", "TMPDIR": f"{mappe}/tmp", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1",
-            "PYTHONDONTWRITEBYTECODE": "1", "BYGG_PROSJEKT": inn["prosjekt"], "BYGG_PROSJEKTER": self.cfg.prosjekter_dir,
-            "BYGG_UT": f"{mappe}/ut", "BYGG_LAGRE_SOM": inn["lagre_som"], "BYGG_ARG": json.dumps(inn["argumenter"]),
-            "BYGG_SKRIPT": f"{mappe}/skript.py" if inn["skript"] == "skript.py" else inn["skript"],
-            "BYGG_DATA": self.cfg.data_dir, "BYGG_WIN": self.cfg.win_prefix, "BYGG_UNC": self.cfg.unc_prefix,
-        }
-        if self.cfg.bygg_uten_sperre:
-            return blender, miljo
-        programmer = {os.path.dirname(os.path.realpath(shutil.which(d) or d)) for d in self.blender}
-        oppsett = {
-            "les": [*SYSTEMMAPPER, app, sys.prefix, sys.base_prefix, *sorted(programmer), self.cfg.prosjekter_dir,
-                    f"{mappe}/skript.py"],
-            "skriv": [inn["prosjekt"], f"{mappe}/ut", f"{mappe}/tmp", "/dev/null", "/dev/shm"],
-        }
-        with open(f"{mappe}/sperre.json", "w", encoding="utf-8") as f:
-            json.dump(oppsett, f, ensure_ascii=False, indent=1)
-        return [sys.executable, "-I", f"{app}/sperre.py", f"{mappe}/sperre.json", *blender], miljo
 
     def _kjor(self, jobb: dict) -> None:
         jid, mappe, inn = jobb["jobb_id"], jobb["mappe"], jobb["innstillinger"]
         with self._las:
             self._jobb_id, self._avbryt = jid, False
+        if self.ko.hent(jid)["tilstand"] == "avbrutt":
+            return
         skriv_jobb_json(self.ko.hent(jid))
         start = time.time()
-        kommando, miljo = self._kommando(jobb)
-        tilstand = {"feil": None}
-        with open(f"{mappe}/logg.txt", "a", encoding="utf-8") as logg:
-            logg.write(f"[{tid(start)}] Starter bygge-jobb {jid}\n")
-            logg.flush()
-            prosess = subprocess.Popen(kommando, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                       text=True, encoding="utf-8", errors="replace", bufsize=1, env=miljo,
-                                       cwd=inn["prosjekt"], start_new_session=True)
-            with self._las:
-                self._prosess = prosess
-                if self._avbryt or self.ko.hent(jid)["tilstand"] == "avbrutt":
-                    self._avbryt = True
-                    _drep(prosess)
-            leser = threading.Thread(target=_les_logg, args=(prosess, logg, tilstand), daemon=True)
-            leser.start()
-            stoppet = None
-            while True:
-                try:
-                    prosess.wait(0.25)
-                    break
-                except subprocess.TimeoutExpired:
-                    pass
-                if time.time() - start > inn["maks_minutter"] * 60:
-                    stoppet = f"Skriptet gikk lenger enn {inn['maks_minutter']:g} min og ble stoppet."
-                elif (gb := _minne_gb(prosess.pid)) > self.cfg.max_build_gb:
-                    stoppet = f"Skriptet brukte {gb:.0f} GB minne, over grensen på {self.cfg.max_build_gb:g} GB (MAX_BUILD_GB)."
-                if stoppet:
-                    _drep(prosess)
-                    prosess.wait()
-                    break
-            _drep_gruppe(prosess.pid)  # underprosesser skriptet kan ha latt ligge
-            leser.join(10)
-            brukt = time.time() - start
-            if leser.is_alive():  # noe holder utskriften åpen; loggen lukkes likevel
-                log.warning("Jobb %s: en underprosess lever fortsatt", jid)
-            logg.write(f"[{tid(time.time())}] Avsluttet med kode {prosess.returncode} etter {brukt:.1f} s\n")
-
-        shutil.rmtree(f"{mappe}/tmp", ignore_errors=True)
-        self.ko.oppdater(jid, info={"endrede_filer": self._endrede(inn["prosjekt"], start)})
-        if self._avbryt:
-            self.ko.avslutt(jid, "avbrutt", "Avbrutt etter ønske.")
-        elif stoppet or prosess.returncode:
-            self.ko.avslutt(jid, "feilet", stoppet or tilstand["feil"] or
-                            f"Blender stoppet med feilkode {prosess.returncode}. Se loggradene.")
+        modus = self._modus()
+        if modus is None:
+            svar = {"ok": False, "avbrutt": False, "feil": INGEN_LAAS}
+        elif modus == "container":
+            svar = self._i_container(jid, mappe, inn)
         else:
+            for under in ("ut", "tmp"):
+                os.makedirs(f"{mappe}/{under}", exist_ok=True)
+            skript = f"{mappe}/skript.py" if inn["skript"] == "skript.py" else inn["skript"]
+            with open(f"{mappe}/logg.txt", "a", encoding="utf-8") as logg:
+                logg.write(f"[{tid(start)}] Starter bygge-jobb {jid}\n")
+                logg.flush()
+                svar = kjor(self.cfg, self.blender, inn, mappe, skript, logg, modus == "landlock", lambda: self._avbryt)
+            shutil.rmtree(f"{mappe}/tmp", ignore_errors=True)
+        self.ko.oppdater(jid, info={"endrede_filer": self._endrede(inn["prosjekt"], start)})
+        if svar.get("avbrutt") or self._avbryt:
+            self.ko.avslutt(jid, "avbrutt", "Avbrutt etter ønske.")
+        elif svar.get("ok") is True:
             self.ko.avslutt(jid, "ferdig")
+        else:
+            self.ko.avslutt(jid, "feilet", str(svar.get("feil") or "Ukjent feil. Se loggradene.")[:2000])
         skriv_jobb_json(self.ko.hent(jid))
+
+    # --- Byggecontaineren ---------------------------------------------------------------
+
+    def _puls(self) -> dict | None:
+        puls = bytte.les_json(self.cfg.bytte_ut, bytte.PULS)
+        try:
+            return puls if puls and abs(time.time() - float(puls["tid"])) < PULS_SEK else None
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    def _modus(self) -> str | None:
+        if self._puls():
+            return "container"
+        if sperre.abi() >= sperre.MINSTE_ABI:
+            return "landlock"
+        return "uten_sperre" if self.cfg.bygg_uten_sperre else None
+
+    def _i_container(self, jid: str, mappe: str, inn: dict) -> dict:
+        rot, jobbfil = self.cfg.bytte_ut, f"{self.cfg.bytte_inn}/{jid}.json"
+        kode = None
+        if inn["skript"] == "skript.py":
+            with open(f"{mappe}/skript.py", encoding="utf-8") as f:
+                kode = f.read()
+        bytte.skriv_json(jobbfil, dict(inn, kode=kode))
+        frist = time.time() + inn["maks_minutter"] * 60 + 60
+        sist_puls = sist_logg = time.time()
+        svar = None
+        try:
+            while svar is None:
+                time.sleep(0.2)
+                svar = bytte.les_json(rot, jid, "svar.json")
+                naa = time.time()
+                if self._puls():
+                    sist_puls = naa
+                if svar is None and self._avbryt:
+                    svar = {"ok": False, "avbrutt": True}
+                    bytte.fjern(jobbfil)
+                    stopp = naa + 10  # gi containeren tid til å stoppe skriptet
+                    while time.time() < stopp and bytte.les_trygt(rot, jid, "svar.json", maks=1_000_000) is None:
+                        time.sleep(0.2)
+                elif svar is None and naa - sist_puls > PULS_SEK * 2:
+                    svar = {"ok": False, "feil": "Byggecontaineren svarer ikke. Sjekk at den kjører."}
+                elif svar is None and naa > frist:
+                    svar = {"ok": False, "feil": "Byggecontaineren svarte ikke innen tidsgrensen."}
+                if svar is not None or naa - sist_logg > 2:
+                    sist_logg = naa
+                    if (logg := bytte.les_trygt(rot, jid, "logg.txt", maks=MAKS_LOGG + 1_000_000)) is not None:
+                        with open(f"{mappe}/logg.txt", "wb") as f:
+                            f.write(logg)
+        finally:
+            bytte.fjern(jobbfil)
+        igjen = MAKS_UT
+        os.makedirs(f"{mappe}/ut", exist_ok=True)
+        for navn in bytte.filnavn(rot, jid, "ut")[:200]:
+            data = bytte.les_trygt(rot, jid, "ut", navn, maks=igjen)
+            if data is not None:
+                igjen -= len(data)
+                with open(f"{mappe}/ut/{navn}", "wb") as f:
+                    f.write(data)
+        bytte.fjern_mappe(f"{rot}/{jid}")
+        return svar
 
     def _endrede(self, mappe: str, siden: float, maks: int = 40) -> dict:
         filer = []
@@ -352,42 +370,3 @@ def _les_resultat(sti: str):
             return json.load(f)
     except (OSError, ValueError):
         return None
-
-
-def _les_logg(prosess: subprocess.Popen, logg, tilstand: dict) -> None:
-    skrevet = 0
-    try:
-        while linje := prosess.stdout.readline(10_000):
-            for merke in ("BYGG-FEIL:", "SPERRE-FEIL:"):
-                if linje.startswith(merke):
-                    tilstand["feil"] = linje[len(merke):].strip()[:1000]
-            if skrevet < MAKS_LOGG:
-                skrevet += len(linje)
-                logg.write(linje if skrevet < MAKS_LOGG else "\n[Loggen er full. Resten er utelatt.]\n")
-                logg.flush()
-    except ValueError:  # loggen er lukket
-        pass
-
-
-def _minne_gb(pid: int) -> float:
-    try:
-        with open(f"/proc/{pid}/status", encoding="utf-8") as f:
-            for linje in f:
-                if linje.startswith("VmRSS:"):
-                    return int(linje.split()[1]) / 1024**2
-    except (OSError, ValueError):
-        pass
-    return 0.0
-
-
-def _drep_gruppe(pid: int) -> None:
-    import signal
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
-def _drep(prosess: subprocess.Popen) -> None:
-    if prosess.poll() is None:
-        _drep_gruppe(prosess.pid)
