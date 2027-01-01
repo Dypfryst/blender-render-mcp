@@ -56,7 +56,7 @@ class Tjeneste:
 
     def send_render(self, blend_fil: str, navn: str = "", motor: str = "fra_fil", bilder: str = "",
                     opplosning_prosent: int = 100, samples: int | None = None, format: str = "PNG",
-                    video: bool = False, prioritet: str = "normal", maskin: str = "auto") -> dict:
+                    video: bool = False, prioritet: str = "normal") -> dict:
         # 1. Mottak: sjekk innholdet før noe lages
         if motor not in MOTORER:
             raise Avvist(f"Ukjent motor «{motor}». Bruk CYCLES, BLENDER_EEVEE eller fra_fil.")
@@ -64,8 +64,6 @@ class Tjeneste:
             raise Avvist(f"Ukjent format «{format}». Bruk PNG, JPEG eller OPEN_EXR.")
         if prioritet not in ("normal", "haster"):
             raise Avvist("Prioritet må være normal eller haster.")
-        if maskin not in ("auto", "server", "pc"):
-            raise Avvist("maskin må være auto, server eller pc.")
         if not 1 <= int(opplosning_prosent) <= 1000:
             raise Avvist("opplosning_prosent må være mellom 1 og 1000.")
         if samples is not None and int(samples) < 1:
@@ -86,7 +84,7 @@ class Tjeneste:
 
         innstillinger = {
             "blend_fil": blend_fil, "motor": motor, "bilder": bilder or "", "opplosning_prosent": int(opplosning_prosent),
-            "samples": int(samples) if samples else None, "format": format, "video": bool(video), "prioritet": prioritet, "maskin": maskin,
+            "samples": int(samples) if samples else None, "format": format, "video": bool(video), "prioritet": prioritet,
         }
         navn = (navn or os.path.splitext(os.path.basename(linux))[0]).strip()
         jobb = self.ko.ny_jobb(navn, linux, innstillinger, prioritet, self.cfg.render_dir)
@@ -164,10 +162,12 @@ class Tjeneste:
 
     def _anslatt_start(self, jid: str) -> str | None:
         """Anslag basert på jobben som kjører og snittid per bilde fra tidligere jobber."""
+        if self.hjelper and self.ko.plass(jid) == 1 and self.hjelper.tar(self.ko.hent(jid)):
+            return "nå"
         snitt = self.ko.snitt_sek_per_bilde()
         rest = 0.0
         for aktiv in self.ko.aktive():
-            if aktiv["tilstand"] != "kjører":
+            if aktiv["tilstand"] != "kjører" or aktiv["maskin"] == "pc":
                 continue
             spb = aktiv["sek_per_bilde"] or snitt
             if spb is None:
@@ -308,6 +308,13 @@ class Tjeneste:
             "melding": ("Blender er stoppet. " if stoppet else "PC-en stopper om noen sekunder. " if paa_pc else "Jobben var ikke startet. ") + f"{ferdige} ferdige bilder er beholdt.",
             "jobbmappe": self._stier(jobb["mappe"]),
         }
+
+    # --- pc ---------------------------------------------------------------------------------
+
+    def pc_bruk(self, valg: str, timer: float) -> dict:
+        if self.hjelper is None:
+            raise Avvist("PC-en er ikke koblet til render-tjenesten (PC_TOKEN er ikke satt). Alt går på serveren.")
+        return self.hjelper.beskjed(valg, timer)
 
     # --- helse -----------------------------------------------------------------------------
 

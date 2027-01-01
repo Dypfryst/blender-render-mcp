@@ -13,6 +13,7 @@ import urllib.request
 import pytest
 import uvicorn
 
+from app import PC_PROTOKOLL
 from app.config import Config
 from app.hjelper import TAPT_SEK, Hjelper, les_tidsrom
 from app.ko import Ko
@@ -34,6 +35,7 @@ class Oppsett:
         data = tmp_path / "data"
         (data / "prosjekter" / "test").mkdir(parents=True)
         (data / "prosjekter" / "test" / "scene.blend").write_text("scene")
+        (data / "render").mkdir()
         self.cfg = Config(mcp_token="m" * 32, pc_token="p" * 32, data_dir=data.as_posix(),
                           config_dir=(tmp_path / "config").as_posix(), min_free_gb=0)
         self.ko = Ko(self.cfg.ko_db)
@@ -108,16 +110,72 @@ def test_begge_arbeider_samtidig(o, monkeypatch):
 
 def test_uten_pc_tar_serveren_alt(o):
     o.renderer.start()
-    s = o.ferdig(o.tj.send_render(SCENE, maskin="pc")["jobb_id"])
+    s = o.ferdig(o.tj.send_render(SCENE)["jobb_id"])
     assert s["tilstand"] == "ferdig" and s["maskin"] == "server"
 
 
-@pytest.mark.parametrize("klokke, maskin, ventet", [("20:00", "auto", "server"), ("20:00", "pc", "pc"), ("12:00", "server", "server")])
-def test_spilletid_og_beskjed(o, klokke, maskin, ventet):
+@pytest.mark.parametrize("klokke, valg, ventet", [("20:00", None, "server"), ("20:00", "ledig", "pc"), ("12:00", "hold_fri", "server"),
+                                                  ("20:00", "vanlig", "server")])
+def test_spilletid_og_beskjed(o, klokke, valg, ventet):
     o.forskyv = kl(klokke) - time.time()
+    if valg:
+        o.tj.pc_bruk(valg, 4)
     o.start_pc()
     o.renderer.start()
-    assert o.ferdig(o.tj.send_render(SCENE, maskin=maskin)["jobb_id"])["maskin"] == ventet
+    assert o.ferdig(o.tj.send_render(SCENE)["jobb_id"])["maskin"] == ventet
+
+
+def test_beskjeden_gaar_ut_og_overlever_omstart(o):
+    h = o.tj.hjelper
+    o.tj.pc_bruk("hold_fri", 4)
+    ny = Hjelper(o.cfg, o.ko, lambda: "", lambda j: None, lambda: None, klokke=h.klokke)
+    assert not ny.aapen() and ny.helse()["beskjed"].startswith("hold_fri til")
+    o.forskyv += 4 * 3600 + 1
+    assert ny.aapen() and "beskjed" not in ny.helse()
+
+
+def test_hold_fri_flytter_jobben_som_gaar(o, monkeypatch):
+    monkeypatch.setenv("FALSK_BLENDER", "treg")
+    o.start_pc()
+    jid = o.tj.send_render(SCENE)["jobb_id"]
+    o.vent(lambda: o.tj.status(jid)["tilstand"] == "kjører")
+    o.tj.pc_bruk("hold_fri", 2)
+    o.renderer.start()
+    s = o.ferdig(jid)
+    assert s["tilstand"] == "ferdig" and s["maskin"] == "server"
+
+
+def test_pc_startes_paa_nytt_midt_i_en_jobb(o):
+    """PC-en får jobben igjen med en gang, og ingen venter på at den gamle skal gå ut."""
+    jid = o.tj.send_render(SCENE)["jobb_id"]
+    versjon = o.tj.blender_versjon
+    for _ in range(2):
+        assert o.tj.hjelper.hent(PC_PROTOKOLL, versjon)["jobb"]["jobb_id"] == jid
+
+
+def test_pc_kan_ta_neste_mens_serveren_lager_video(o):
+    a, b = (o.tj.send_render(SCENE)["jobb_id"] for _ in range(2))
+    versjon, slipp = o.tj.blender_versjon, threading.Event()
+    o.tj.hjelper.avslutt = lambda jobb: slipp.wait(10)
+    assert o.tj.hjelper.hent(PC_PROTOKOLL, versjon)["jobb"]["jobb_id"] == a
+    mappe = o.ko.hent(a)["mappe"]
+    for nr in range(1, 5):
+        open(f"{mappe}/bilder/bilde_{nr:04d}.png", "wb").close()
+    o.tj.hjelper.ferdig(a, True, "")
+    assert o.tj.hjelper.hent(PC_PROTOKOLL, versjon)["jobb"]["jobb_id"] == b
+    o.forskyv += TAPT_SEK + 5
+    o.tj.hjelper.puls(b, 1, None)
+    o.tj.hjelper.rydd()
+    assert o.ko.hent(a)["tilstand"] == "kjører"  # den som avsluttes, tas ikke fra PC-en
+    slipp.set()
+
+
+def test_pc_henter_ikke_uten_nettverksstasjonen(o, tmp_path):
+    o.pc.data = str(tmp_path / "finnes-ikke")
+    threading.Thread(target=o.pc.kjor_alltid, daemon=True).start()
+    o.renderer.start()
+    s = o.ferdig(o.tj.send_render(SCENE)["jobb_id"])
+    assert s["maskin"] == "server" and s["advarsler"] == []
 
 
 def test_spilletiden_starter_midt_i_en_jobb(o, monkeypatch):
@@ -137,11 +195,10 @@ def test_spilletiden_starter_midt_i_en_jobb(o, monkeypatch):
 
 def test_pc_slaas_av_midt_i_en_jobb(o, monkeypatch):
     monkeypatch.setenv("FALSK_BLENDER", "henger")
-    svar = o.tj.hjelper.hent("0", "x")
+    svar = o.tj.hjelper.hent(0, "x")
     assert svar["jobb"] is None and "Oppdater" in svar["melding"]
     jid = o.tj.send_render(SCENE)["jobb_id"]
-    from app import __version__
-    assert o.tj.hjelper.hent(__version__, o.tj.blender_versjon)["jobb"]["jobb_id"] == jid
+    assert o.tj.hjelper.hent(PC_PROTOKOLL, o.tj.blender_versjon)["jobb"]["jobb_id"] == jid
     o.tj.hjelper.rydd()
     assert o.tj.status(jid)["tilstand"] == "kjører"
     o.forskyv += TAPT_SEK + 5

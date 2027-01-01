@@ -26,6 +26,7 @@ class Config:
     max_frame_minutes: float = 60
     min_free_gb: float = 50
     min_free_vram_gb: float = 6
+    vram_wait_minutes: float = 6  # Ollama slipper minnet etter fem minutter
     allow_cpu: bool = False
     max_build_minutes: float = 120
     max_build_gb: float = 24  # per jobb
@@ -83,6 +84,7 @@ class Config:
         c.max_frame_minutes = float(m.get("MAX_FRAME_MINUTES", c.max_frame_minutes))
         c.min_free_gb = float(m.get("MIN_FREE_GB", c.min_free_gb))
         c.min_free_vram_gb = float(m.get("MIN_FREE_VRAM_GB", c.min_free_vram_gb))
+        c.vram_wait_minutes = float(m.get("VRAM_WAIT_MINUTES", c.vram_wait_minutes))
         c.allow_cpu = _bool(m.get("ALLOW_CPU", "false"))
         c.max_build_minutes = float(m.get("MAX_BUILD_MINUTES", c.max_build_minutes))
         c.max_build_gb = float(m.get("MAX_BUILD_GB", c.max_build_gb))

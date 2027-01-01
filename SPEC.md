@@ -162,10 +162,11 @@ Er `PC_TOKEN` satt, kan Windows-PC-en rendre jobber fra samme kø. Programmet `p
 
 - **Hvem tar jobben:** Står PC-en ledig, tar den jobben. Ellers tar serveren den. Begge kan ha hver sin jobb samtidig.
 - **Spilletid:** I `PC_STENGT` (standard 19:00–23:00, serverens klokke) tar PC-en ikke jobber, og en jobb som går, stoppes og fortsetter på serveren.
-- **Beskjed på jobben:** `maskin=server` holder PC-en fri, og `maskin=pc` lar den jobbe også i spilletiden.
+- **Beskjed:** `pc_bruk` holder PC-en fri (`hold_fri`) eller lar den jobbe i spilletiden (`ledig`) så mange timer som er oppgitt. Beskjeden gjelder alle trådene, overlever omstart og flytter en jobb som går.
 - **PC-en er av:** Serveren tar alt. Forsvinner PC-en midt i en jobb, går jobben tilbake i køen etter 60 sekunder, og ferdige bilder beholdes.
 - **Feil på PC-en:** Jobben prøves på serveren, og PC-en får en pause på ti minutter.
-- **Versjoner:** PC-en må ha samme versjon av render-tjenesten og Blender som serveren. Ellers får den ikke jobber, og `helse` sier hva som er feil.
+- **Versjoner:** PC-en må ha samme Blender som serveren. Hjelperen selv må bare oppdateres når `PC_PROTOKOLL` økes. Ellers får den ikke jobber, og `helse` sier hva som er feil.
+- **Nettverksstasjonen:** PC-en henter ikke jobber før den når den delte mappen.
 - **Sikkerhet:** Egen nøkkel, som ikke virker mot `/mcp`. Skript i .blend-filer kjøres ikke. Bildene lages lokalt og kopieres når de er hele. Blender får lav prioritet.
 
 `pc/installer.ps1` lager nøkkelen og en snarvei i Oppstart, uten administrator. `-Fjern` tar alt bort.
@@ -178,7 +179,9 @@ Grafikkminnet frigjøres før hver jobb, og et varsel sendes når jobben er ferd
 
 1. Hent lastede modeller med `GET /api/ps`.
 2. Be hver modell slippe minnet med `POST /api/generate` og `{"model": "<navn>", "keep_alive": 0}`.
-3. Les ledig grafikkminne med `nvidia-smi`. Under `MIN_FREE_VRAM_GB` (standard 6) gis en advarsel i `status`, men jobben kjører.
+3. Les ledig grafikkminne med `nvidia-smi`. Under `MIN_FREE_VRAM_GB` (standard 6) venter jobben i opptil `VRAM_WAIT_MINUTES` (standard 6), fordi Ollama slipper minnet etter fem minutter. Er det fortsatt for lite, gis en advarsel i `status`, og jobben kjører. Da ventes det ikke igjen den neste timen.
+
+Tar grafikkminnet slutt under renderingen, prøves jobben én gang til.
 
 Plex-transkoding bruker lite minne og trenger ingen håndtering.
 
@@ -223,6 +226,7 @@ Alt styres med miljøvariabler i Unraid-malen. Blender-versjonen settes som bygg
 | `PC_STENGT` | 19:00-23:00 | Tiden PC-en holdes fri. Tom = aldri |
 | `BUILD_JOBS` | 2 | Bygge-jobber samtidig. Settes i malen til `blender-bygg` |
 | `MAX_BUILD_TOTAL_GB` | 28 | Samlet minne for bygge-jobbene |
+| `VRAM_WAIT_MINUTES` | 6 | Hvor lenge en jobb venter på grafikkminne |
 | `ALLOW_CPU` | false | Tillat rendering på prosessor hvis GPU mangler |
 | `PUID` / `PGID` / `UMASK` | 99 / 100 / 000 | Unraids standardbruker og rettigheter |
 | `NVIDIA_VISIBLE_DEVICES` | GPU-UUID | Fra Nvidia-pluginen i Unraid |

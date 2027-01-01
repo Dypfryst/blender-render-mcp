@@ -6,15 +6,17 @@ går jobben tilbake i køen, og bildene som er ferdige, beholdes. Feiler en jobb
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import re
 import threading
 import time
 from typing import Callable
 
-from . import __version__
+from . import PC_PROTOKOLL
 from .config import Config
-from .jobb import ferdige_bilder, skriv_jobb_json
+from .jobb import ferdige_bilder, skriv_jobb_json, tid
 from .ko import Ko
 
 log = logging.getLogger(__name__)
@@ -49,11 +51,36 @@ class Hjelper(threading.Thread):
         self._pause_til = 0.0
         self._puls: dict[str, float] = {}
         self._melding = ""
+        self._beskjed = self._les_beskjed()  # brukerens beskjed om PC-en, gjelder alle trådene
         self._avslutter: set[str] = set()  # bildene er ferdige, og serveren lager video og kontaktark
 
     # --- Hva PC-en kan ta --------------------------------------------------------------
 
+    @property
+    def _beskjed_fil(self) -> str:
+        return os.path.join(self.cfg.config_dir, "pc_beskjed.json")
+
+    def _les_beskjed(self) -> dict:
+        try:
+            with open(self._beskjed_fil, encoding="utf-8") as f:
+                b = json.load(f)
+            return {"valg": str(b["valg"]), "til": float(b["til"])}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {"valg": "vanlig", "til": 0.0}
+
+    def beskjed(self, valg: str, timer: float) -> dict:
+        """hold_fri: ingen jobber på PC-en. ledig: PC-en brukes også i spilletiden. vanlig: bare klokka gjelder."""
+        self._beskjed = {"valg": valg, "til": self.klokke() + timer * 3600 if valg != "vanlig" else 0.0}
+        tmp = f"{self._beskjed_fil}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self._beskjed, f)
+        os.replace(tmp, self._beskjed_fil)
+        self.vekk()
+        return self.helse()
+
     def aapen(self) -> bool:
+        if self.klokke() < self._beskjed["til"]:
+            return self._beskjed["valg"] == "ledig"
         if self.stengt is None:
             return True
         t = time.localtime(self.klokke())
@@ -61,10 +88,7 @@ class Hjelper(threading.Thread):
         return not (fra <= naa < til if fra <= til else naa >= fra or naa < til)
 
     def godtar(self, jobb: dict) -> bool:
-        onske = jobb["innstillinger"].get("maskin", "auto")
-        if onske == "server" or jobb["info"].get("pc_feil") or self.klokke() < self._pause_til:
-            return False
-        return onske == "pc" or self.aapen()
+        return self.aapen() and not jobb["info"].get("pc_feil") and self.klokke() >= self._pause_til
 
     def tar(self, jobb: dict) -> bool:
         """Sant når PC-en står ledig og henter jobben selv om noen sekunder. Da lar serveren den ligge."""
@@ -72,14 +96,16 @@ class Hjelper(threading.Thread):
 
     # --- Kall fra PC-en -----------------------------------------------------------------
 
-    def hent(self, versjon: str, blender: str) -> dict:
-        for navn, pc, server in (("render-tjenesten", versjon, __version__), ("Blender", blender, self.blender_versjon())):
+    def hent(self, protokoll: int, blender: str) -> dict:
+        for navn, pc, server in (("hjelperen", protokoll, PC_PROTOKOLL), ("Blender", blender, self.blender_versjon())):
             if pc != server:
                 self._sett, self._melding = 0.0, f"PC-en har {navn} {pc}, serveren har {server}. Oppdater PC-en."
                 return {"jobb": None, "melding": self._melding}
         self._melding = ""
+        for gammel in self._paa_pc_naa():  # spør PC-en om arbeid, har den ingen jobb. Da ble den startet på nytt
+            self._slipp(gammel, "PC-en startet på nytt midt i jobben.")
         with self._las:
-            jobb = self.ko.neste(maskin="pc", passer=self.godtar)
+            jobb = self.ko.neste(maskin="pc", passer=self.godtar, samtidig=2 + len(self._avslutter))
             self._sett = self.klokke() if jobb is None else 0.0
             if jobb is None:
                 return {"jobb": None}
@@ -91,6 +117,10 @@ class Hjelper(threading.Thread):
         return {"jobb": {"jobb_id": jobb["jobb_id"], "format": fmt, "bilder": jobb["bilder"],
                          "ferdige": ferdige_bilder(jobb["mappe"], jobb["bilder"], fmt),
                          "maks_bildeminutter": self.cfg.max_frame_minutes}}
+
+    def _paa_pc_naa(self) -> list[str]:
+        return [j["jobb_id"] for j in self.ko.aktive()
+                if j["tilstand"] == "kjører" and j["maskin"] == "pc" and j["jobb_id"] not in self._avslutter]
 
     def _paa_pc(self, jobb_id: str) -> dict | None:
         jobb = self.ko.hent(jobb_id)
@@ -104,9 +134,9 @@ class Hjelper(threading.Thread):
             self._puls.pop(jobb_id, None)
             self.ko.avslutt(jobb_id, "feilet", f"Jobben gikk lenger enn MAX_JOB_HOURS ({self.cfg.max_job_hours:g} t) og ble stoppet.")
             return {"fortsett": False, "grunn": "MAX_JOB_HOURS"}
-        if not (self.aapen() or jobb["innstillinger"].get("maskin") == "pc"):
+        if not self.aapen():
             self._slipp(jobb_id, "PC-en er holdt av til annet nå. Serveren fortsetter.")
-            return {"fortsett": False, "grunn": f"PC-en er stengt {self.cfg.pc_stengt}."}
+            return {"fortsett": False, "grunn": "PC-en skal være fri nå."}
         self._puls[jobb_id] = self.klokke()
         self.ko.oppdater(jobb_id, gjeldende_bilde=bilde, sek_per_bilde=sek_per_bilde,
                          bilder_ferdig=len(ferdige_bilder(jobb["mappe"], jobb["bilder"], jobb["innstillinger"]["format"])))
@@ -149,11 +179,9 @@ class Hjelper(threading.Thread):
             self.vekk()
 
     def rydd(self) -> None:
-        for jobb in self.ko.aktive():
-            jid = jobb["jobb_id"]
+        for jid in self._paa_pc_naa():
             # Etter en omstart er pulsen ukjent. Da får PC-en et nytt minutt på å melde seg
-            if jobb["tilstand"] == "kjører" and jobb["maskin"] == "pc" and jid not in self._avslutter and \
-                    self.klokke() - self._puls.setdefault(jid, self.klokke()) > TAPT_SEK:
+            if self.klokke() - self._puls.setdefault(jid, self.klokke()) > TAPT_SEK:
                 self._slipp(jid, "Mistet kontakten med PC-en. Serveren fortsetter.")
 
     def run(self) -> None:
@@ -164,9 +192,11 @@ class Hjelper(threading.Thread):
                 log.exception("Uventet feil i pc-hjelperen")
 
     def helse(self) -> dict:
-        kjorer = next((j["jobb_id"] for j in self.ko.aktive() if j["tilstand"] == "kjører" and j["maskin"] == "pc"), None)
+        kjorer = next(iter(self._paa_pc_naa()), None)
         tilstand = ("arbeider" if kjorer else "ledig" if self.klokke() - self._sett < SETT_SEK else "ikke tilkoblet")
-        svar = {"tilstand": tilstand, "kjorer": kjorer, "stengt": self.cfg.pc_stengt or "aldri", "aapen_naa": self.aapen()}
+        svar = {"tilstand": tilstand, "kjorer": kjorer, "brukes_naa": self.aapen(), "spilletid": self.cfg.pc_stengt or "ingen"}
+        if self.klokke() < self._beskjed["til"]:
+            svar["beskjed"] = f"{self._beskjed['valg']} til {tid(self._beskjed['til'])}"
         if self._melding:
             svar["advarsel"] = self._melding
         return svar

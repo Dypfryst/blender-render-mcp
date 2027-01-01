@@ -220,3 +220,33 @@ def test_helse(oppsett):
     assert h["blender"].startswith("Blender 5.3")
     assert h["i_koen"] == 0
     assert h["ledig_plass_data_gb"] > 0
+
+
+def test_minnefeil_proves_en_gang_til(oppsett, monkeypatch, tmp_path):
+    cfg, ko, renderer, tj = oppsett
+    monkeypatch.setenv("FALSK_BLENDER", "minnefeil_forst")
+    jid = tj.send_render(SCENE)["jobb_id"]
+    monkeypatch.setattr("app.renderer.time.sleep", lambda s: None)
+    renderer.start()
+    s = vent_til(tj, jid, ("ferdig", "feilet"))
+    assert s["tilstand"] == "ferdig" and "prøvd to ganger" in s["advarsler"][0]
+
+
+def test_venter_paa_grafikkminne(oppsett, monkeypatch):
+    cfg, ko, renderer, tj = oppsett
+    renderer.nvidia, cfg.vram_wait_minutes = True, 0.01
+    ledig = iter([0.6, 0.6, 9.4])
+    monkeypatch.setattr("app.renderer.gpu.ledig_vram_gb", lambda: next(ledig))
+    jid = tj.send_render(SCENE)["jobb_id"]
+    renderer.start()
+    s = vent_til(tj, jid, ("ferdig", "feilet"))
+    assert s["tilstand"] == "ferdig" and s["advarsler"] == []
+
+
+def test_venter_ikke_for_hver_jobb_naar_kortet_er_fast_opptatt(oppsett, monkeypatch):
+    cfg, ko, renderer, tj = oppsett
+    cfg.vram_wait_minutes = 0.005
+    monkeypatch.setattr("app.renderer.gpu.ledig_vram_gb", lambda: 0.6)
+    assert renderer._vent_paa_minne(lambda t: None) == 0.6
+    start = time.time()
+    assert renderer._vent_paa_minne(lambda t: None) == 0.6 and time.time() - start < 0.1

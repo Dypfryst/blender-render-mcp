@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 
-from app import __version__
+from app import PC_PROTOKOLL
 from pc import hjelper
 
 FALSK = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "falsk_blender.py")]
@@ -55,7 +55,7 @@ def kjor(tmp_path, monkeypatch, modus, fortsett=lambda antall: True):
 
 def test_rendrer_og_melder_fra(tmp_path, monkeypatch):
     kall, bilder = kjor(tmp_path, monkeypatch, "")
-    assert kall[0] == ("/pc/hent", {"versjon": __version__, "blender": "Blender 5.3.1 (falsk)"}, "Bearer hemmelig")
+    assert kall[0] == ("/pc/hent", {"protokoll": PC_PROTOKOLL, "blender": "Blender 5.3.1 (falsk)"}, "Bearer hemmelig")
     assert [d for p, d, _ in kall if p == "/pc/ferdig"] == [{"jobb_id": JID, "ok": True, "feil": ""}]
     assert (bilder / "bilde_0001.png").read_bytes() == b"gammelt"
     assert sorted(f.name for f in bilder.iterdir()) == [f"bilde_{n:04d}.png" for n in range(1, 5)]

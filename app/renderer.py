@@ -19,6 +19,8 @@ from .stier import til_windows
 
 log = logging.getLogger(__name__)
 
+MINNEFEIL = ("out of memory", "cuda_error", "error in cuda", "illegal address", "launch failed")
+
 EEVEE_FEIL = ("EEVEE klarte ikke å starte uten skjerm (EGL). Send jobben på nytt med motor CYCLES. "
               "Sjekk også at containeren har NVIDIA_DRIVER_CAPABILITIES=all.")
 
@@ -30,6 +32,7 @@ class Renderprosess(threading.Thread):
         self.ko = ko
         self.blender = blender or [cfg.blender_bin]  # liste, slik at testene kan bruke en falsk Blender
         self.nvidia = nvidia
+        self._ikke_vent_for = 0.0
         self.hjelper = None  # settes når PC-en kan hjelpe til
         self.vekk = threading.Event()
         self.stopp_alt = threading.Event()
@@ -107,6 +110,12 @@ class Renderprosess(threading.Thread):
                 skriv(f"{len(ferdige)} av {len(bilder)} bilder finnes allerede og hoppes over.")
 
             resultat = self._kjor_blender(jobb, gjenstaar, skriv, loggfil) if gjenstaar else {"ok": True}
+            if resultat.get("minnefeil") and not self._avbryt:
+                skriv("Grafikkminnet tok slutt. Prøver én gang til. Ferdige bilder beholdes.")
+                self.ko.legg_til_advarsel(jid, "Grafikkminnet tok slutt underveis, så jobben ble prøvd to ganger.")
+                time.sleep(5)
+                self._frigjor_grafikkminne(jid, skriv)
+                resultat = self._kjor_blender(jobb, gjenstaar, skriv, loggfil)
             self._avslutt(jobb, resultat, skriv)
         finally:
             loggfil.close()
@@ -126,13 +135,30 @@ class Renderprosess(threading.Thread):
             except Exception as unntak:  # noqa: BLE001
                 skriv(f"Ollama: klarte ikke å frigjøre grafikkminne ({unntak})")
         if self.nvidia:
-            ledig = gpu.ledig_vram_gb()
+            ledig = self._vent_paa_minne(skriv)
             if ledig is not None:
                 skriv(f"Ledig grafikkminne før start: {ledig} GB")
                 if ledig < self.cfg.min_free_vram_gb:
                     self.ko.legg_til_advarsel(
                         jid, f"Bare {ledig} GB ledig grafikkminne ved start (under {self.cfg.min_free_vram_gb:g} GB). "
                              "Renderingen kan bli treg eller feile hvis scenen er stor.")
+
+    def _vent_paa_minne(self, skriv) -> float | None:
+        """Er kortet opptatt av andre, for eksempel en språkmodell, ventes det litt i stedet for å feile."""
+        ledig = gpu.ledig_vram_gb()
+        frist = time.time() + self.cfg.vram_wait_minutes * 60
+        if ledig is None or ledig >= self.cfg.min_free_vram_gb or time.time() < self._ikke_vent_for:
+            return ledig
+        skriv(f"Bare {ledig} GB ledig grafikkminne. Venter opptil {self.cfg.vram_wait_minutes:g} min.")
+        while ledig is not None and ledig < self.cfg.min_free_vram_gb:
+            if self._avbryt or self.stopp_alt.is_set():
+                return ledig
+            if time.time() > frist:
+                self._ikke_vent_for = time.time() + 3600  # kortet er fast opptatt: ikke vent før hver jobb
+                return ledig
+            time.sleep(min(3, self.cfg.vram_wait_minutes * 20))
+            ledig = gpu.ledig_vram_gb()
+        return ledig
 
     def _kjor_blender(self, jobb: dict, gjenstaar: list[int], skriv, loggfil) -> dict:
         jid, mappe = jobb["jobb_id"], jobb["mappe"]
@@ -161,6 +187,7 @@ class Renderprosess(threading.Thread):
         lagret_naa = 0
         motor = jobb["info"].get("motor")
         feilmelding = None
+        minnefeil = False
         tidsavbrudd = None
         sist_sjekket = start
         ferdige = set(ferdige_bilder(mappe, bilder, fmt))
@@ -173,6 +200,7 @@ class Renderprosess(threading.Thread):
                 break
             if linje:
                 loggfil.write(linje if linje.endswith("\n") else linje + "\n")
+                minnefeil = minnefeil or any(m in linje.lower() for m in MINNEFEIL)
                 tolket = tolk_linje(linje.strip())
                 if tolket:
                     art, verdi = tolket
@@ -219,7 +247,9 @@ class Renderprosess(threading.Thread):
         if kode == 0 and len(ferdige) == len(bilder):
             return {"ok": True}
         if feilmelding:
-            return {"ok": False, "feil": feilmelding}
+            return {"ok": False, "feil": feilmelding, "minnefeil": minnefeil}
+        if minnefeil:
+            return {"ok": False, "feil": "Grafikkminnet tok slutt. Bruk mindre teksturer, eller skjul det som ikke er i bildet.", "minnefeil": True}
         if motor and motor.startswith("BLENDER_EEVEE") and lagret_naa == 0:
             return {"ok": False, "feil": EEVEE_FEIL}
         if kode == 0:

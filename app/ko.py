@@ -149,7 +149,7 @@ class Ko:
                 return None
             rad = next((r for r in db.execute(
                 f"SELECT * FROM jobber WHERE tilstand = 'venter' ORDER BY {_rekkefolge(naa)}").fetchall()
-                if (not opptatt or json.loads(r["innstillinger"]).get("prosjekt") not in opptatt) and passer(self._rad(r))), None)
+                if (json.loads(r["innstillinger"]).get("prosjekt") or object()) not in opptatt and passer(self._rad(r))), None)
             if rad is None:
                 return None
             db.execute(

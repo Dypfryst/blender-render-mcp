@@ -1,4 +1,4 @@
-"""MCP-serveren: sju verktøy over Streamable HTTP på /mcp, beskyttet med Bearer-nøkkel."""
+"""MCP-serveren: åtte verktøy over Streamable HTTP på /mcp, beskyttet med Bearer-nøkkel."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ Bygg modeller og scener med bygg, som kjører et Python-skript i Blender på ser
 Lagre .blend-filen på den delte disken (B:\\prosjekter\\<prosjekt>\\), send den med send_render,
 følg med med status hvert 30.–60. sekund, og hent resultatet med resultat.
 Jobber fra alle tråder deler én kø og rendres én om gangen. Korte jobber går foran lange.
+Brukerens PC (RTX 5080) hjelper til når den er på. Sier han at han spiller eller trenger PC-en, bruk pc_bruk.
 To bygge-jobber kan kjøre samtidig når de gjelder ulike prosjekter."""
 
 
@@ -81,7 +82,7 @@ class PcKall:
         try:
             d = json.loads(kropp)
             jid = str(d.get("jobb_id", ""))
-            kall = {"/pc/hent": lambda: h.hent(str(d["versjon"]), str(d["blender"])),
+            kall = {"/pc/hent": lambda: h.hent(d["protokoll"], str(d["blender"])),
                     "/pc/puls": lambda: h.puls(jid, d.get("bilde"), d.get("sek_per_bilde")),
                     "/pc/ferdig": lambda: h.ferdig(jid, d.get("ok") is True, str(d.get("feil") or ""))}.get(scope["path"])
             if kall is None:
@@ -147,9 +148,8 @@ def lag_mcp(tjeneste: Tjeneste) -> MCPServer:
         format: Annotated[Literal["PNG", "JPEG", "OPEN_EXR"], Field(description="Filformat for bildene.")] = "PNG",
         video: Annotated[bool, Field(description="Lag video.mp4 av bildene når animasjonen er ferdig (krever PNG eller JPEG).")] = False,
         prioritet: Annotated[Literal["normal", "haster"], Field(description="haster går foran normal i køen, men avbryter aldri en jobb som kjører.")] = "normal",
-        maskin: Annotated[Literal["auto", "server", "pc"], Field(description="auto passer nesten alltid: PC-en (RTX 5080, 16 GB) tar jobben når den er på og det ikke er spilletid, ellers serveren. server = hold PC-en fri, når brukeren sier at han spiller eller trenger den. pc = bruk PC-en også i spilletiden, når han sier at den er ledig. Er PC-en av, tar serveren jobben uansett.")] = "auto",
     ) -> dict:
-        return kall(tjeneste.send_render, blend_fil, navn, motor, bilder, opplosning_prosent, samples, format, video, prioritet, maskin)
+        return kall(tjeneste.send_render, blend_fil, navn, motor, bilder, opplosning_prosent, samples, format, video, prioritet)
 
     @mcp.tool(
         description=(
@@ -200,6 +200,21 @@ def lag_mcp(tjeneste: Tjeneste) -> MCPServer:
     )
     def helse() -> dict:
         return kall(tjeneste.helse)
+
+    @mcp.tool(
+        description=(
+            "Gir beskjed om brukerens PC, som hjelper serveren med rendering når den er på. Til vanlig trengs den ikke: PC-en "
+            "holdes fri i spilletiden, og er den av, tar serveren alt. Bruk hold_fri når brukeren sier at han spiller eller "
+            "trenger PC-en, og ledig når han sier at den kan brukes i spilletiden. Gjelder alle trådene, og en jobb som går på "
+            "PC-en, flyttes til serveren uten at ferdige bilder går tapt. vanlig opphever beskjeden."
+        ),
+        annotations=ToolAnnotations(destructiveHint=False, idempotentHint=True),
+    )
+    def pc_bruk(
+        valg: Annotated[Literal["hold_fri", "ledig", "vanlig"], Field(description="Hva PC-en skal brukes til")],
+        timer: Annotated[float, Field(description="Hvor lenge beskjeden gjelder.", gt=0, le=72)] = 4,
+    ) -> dict:
+        return kall(tjeneste.pc_bruk, valg, timer)
 
     return mcp
 

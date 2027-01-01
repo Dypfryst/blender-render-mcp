@@ -26,7 +26,7 @@ import time
 import urllib.error
 import urllib.request
 
-from app import __version__
+from app import PC_PROTOKOLL, __version__
 from app.jobb import blender_kommando, bildefil, tolk_linje
 
 log = logging.getLogger("hjelper")
@@ -62,17 +62,25 @@ class Hjelper:
                 log.warning(melding)
 
     def kjor_alltid(self) -> None:
-        versjon = self.blender_versjon()
-        log.info("Hjelperen %s er klar med %s", __version__, versjon)
+        versjon, sjekket = "", 0.0
         while not self.stopp.is_set():
             try:
-                svar = self._kall("hent", versjon=__version__, blender=versjon)
+                if not versjon or (self._melding and time.time() - sjekket > 300):  # Blender kan være oppdatert
+                    ny, sjekket = self.blender_versjon(), time.time()
+                    if ny != versjon:
+                        log.info("Hjelperen %s er klar med %s", __version__, ny)
+                    versjon = ny
+                if not os.path.isdir(os.path.join(self.data, "render")):  # stasjonen er ikke koblet til ennå
+                    self._si(f"Når ikke {self.data}. Venter med å hente jobber.")
+                    self.stopp.wait(VENT)
+                    continue
+                svar = self._kall("hent", protokoll=PC_PROTOKOLL, blender=versjon)
                 self._si(svar.get("melding"))
                 if svar.get("jobb"):
                     self.en_jobb(svar["jobb"])
                     continue
             except (OSError, ValueError) as feil:
-                self._si(f"Får ikke kontakt med serveren: {feil}")
+                self._si(f"Får ikke kontakt med serveren eller Blender: {feil}")
             except Exception:  # noqa: BLE001
                 log.exception("Uventet feil")
             self.stopp.wait(VENT)

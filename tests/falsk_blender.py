@@ -41,6 +41,12 @@ if skript.endswith("pakk.py"):
     sys.exit(0 if rapport["ok"] else 1)
 
 # Render
+if modus == "minnefeil_forst":
+    merke = os.path.join(os.path.dirname(os.environ["RENDER_JOBB"]), "feilet_en_gang")
+    if not os.path.exists(merke):
+        open(merke, "w").close()
+        print("Error: System is out of GPU memory: Out of memory in cuda", flush=True)
+        sys.exit(1)
 if modus == "ingen_gpu":
     print("RENDER-FEIL: Blender fant ingen GPU (OPTIX eller CUDA).", flush=True)
     sys.exit(3)
