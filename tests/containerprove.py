@@ -54,6 +54,8 @@ def sjekk(sant, hva):
 
 xml = open(MAL, encoding="utf-8").read()
 ekstra = re.search("<ExtraParams>(.*?)</ExtraParams>", xml).group(1).split()
+# Docker nekter flere kjerner enn maskinen har, og testmaskinen er mindre enn serveren
+ekstra = [f"--cpus={min(float(e[7:]), os.cpu_count())}" if e.startswith("--cpus=") else e for e in ekstra]
 argument = re.search("<PostArgs>(.*?)</PostArgs>", xml).group(1).split()
 nett = re.search("<Network>(.*?)</Network>", xml).group(1)
 mapper = {m.group(1): m.group(2) for m in re.finditer(r'Target="(/[^"]+)"[^>]*Mode="(r[ow])"', xml)}
