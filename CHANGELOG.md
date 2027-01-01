@@ -1,6 +1,6 @@
 # Endringslogg
 
-## 0.4.0 – ikke utgitt
+## 0.4.0 – 2027-01-01
 
 - To bygge-jobber kan kjøre samtidig når de gjelder ulike prosjekter (`BUILD_JOBS`). Samme prosjekt går fortsatt etter hverandre.
 - Korte jobber går foran lange i begge køene. En jobb som har ventet i 20 minutter, går ikke lenger bak.
