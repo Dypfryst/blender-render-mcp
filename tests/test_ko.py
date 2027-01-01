@@ -141,3 +141,40 @@ def test_advarsler_og_snitt(ko):
     ko.oppdater(a, sek_per_bilde=10.0)
     ko.avslutt(a, "ferdig")
     assert ko.snitt_sek_per_bilde() == 10.0
+
+
+def bygg_i_ko(ko, navn, prosjekt, minutter=30, naa=None):
+    jobb = ko.ny_jobb(navn, "skript.py", {"prosjekt": prosjekt, "maks_minutter": minutter}, "normal", "/data/render", naa=naa)
+    assert ko.klar(jobb["jobb_id"], {}, [], [])
+    return jobb["jobb_id"]
+
+
+def test_to_samtidig_men_aldri_i_samme_prosjekt(ko):
+    a = bygg_i_ko(ko, "a", "salg")
+    for navn, prosjekt in (("b", "salg"), ("c", "bibliotek"), ("d", "oslo")):
+        bygg_i_ko(ko, navn, prosjekt)
+    assert ko.neste(samtidig=2)["navn"] == "a"
+    assert ko.neste(samtidig=2)["navn"] == "c"  # b venter på a
+    assert ko.neste(samtidig=2) is None
+    ko.avslutt(a, "ferdig")
+    assert ko.neste(samtidig=2)["navn"] == "b"
+
+
+def test_korte_jobber_forst_men_ingen_blir_staaende(ko):
+    import time
+    naa = time.time()
+
+    def render(navn, antall, alder=0.0):
+        j = ko.ny_jobb(navn, "/data/x.blend", {}, "normal", "/data/render", naa=naa - alder)
+        ko.klar(j["jobb_id"], {}, list(range(antall)), [])
+    render("lang", 250)
+    render("kort", 1)
+    assert [j["navn"] for j in ko.ventende()] == ["kort", "lang"]
+    render("gammel_lang", 250, alder=3600)
+    assert [j["navn"] for j in ko.ventende()] == ["kort", "gammel_lang", "lang"]
+
+
+def test_korte_bygg_forst(ko):
+    bygg_i_ko(ko, "lang", "salg")
+    bygg_i_ko(ko, "sjekk", "oslo", minutter=5)
+    assert ko.neste()["navn"] == "sjekk"

@@ -44,8 +44,8 @@ def kommando(cfg: Config, blender: list[str], inn: dict, mappe: str, skript_fil:
 
 
 def kjor(cfg: Config, blender: list[str], inn: dict, mappe: str, skript_fil: str, logg, laas: bool,
-         skal_stoppe: Callable[[], bool]) -> dict:
-    """{"ok": bool, "avbrutt": bool, "feil": tekst eller None}"""
+         skal_stoppe: Callable[[], bool], sjekk_minne: Callable[[float], str | None] = lambda gb: None) -> dict:
+    """{"ok": bool, "avbrutt": bool, "feil": tekst eller None}. sjekk_minne får minnebruken og svarer med en grunn til å stoppe."""
     kall, miljo = kommando(cfg, blender, inn, mappe, skript_fil, laas)
     start = time.time()
     funn: dict = {"feil": None}
@@ -67,6 +67,8 @@ def kjor(cfg: Config, blender: list[str], inn: dict, mappe: str, skript_fil: str
             stoppet = f"Skriptet gikk lenger enn {inn['maks_minutter']:g} min og ble stoppet."
         elif (gb := _minne_gb(prosess.pid)) > cfg.max_build_gb:
             stoppet = f"Skriptet brukte {gb:.0f} GB minne, over grensen på {cfg.max_build_gb:g} GB (MAX_BUILD_GB)."
+        elif grunn := sjekk_minne(gb):
+            stoppet = grunn
         elif time.time() - sist_disk > 3:
             sist_disk = time.time()
             stoppet = _full_disk(cfg, mappe, inn["prosjekt"])
@@ -75,6 +77,7 @@ def kjor(cfg: Config, blender: list[str], inn: dict, mappe: str, skript_fil: str
             prosess.wait()
             break
     _drep_gruppe(prosess.pid)  # underprosesser skriptet kan ha latt ligge
+    _drep_jobb(mappe)  # og de som har egen gruppe. De holder ellers loggen åpen
     leser.join(10)
     kode = prosess.returncode
     logg.write(f"Avsluttet med kode {kode} etter {time.time() - start:.1f} s\n")
@@ -137,6 +140,18 @@ def _minne_gb(pid: int) -> float:
     except (OSError, ValueError):
         pass
     return 0.0
+
+
+def _drep_jobb(mappe: str) -> None:
+    """Stopper prosesser jobben har sluppet løs, kjent igjen på miljøet de arvet. Andre jobber røres ikke."""
+    merke = f"BYGG_UT={mappe}/ut".encode()
+    for pid in [p for p in os.listdir("/proc") if p.isdigit()] if os.path.isdir("/proc") else []:
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                if merke in f.read().split(b"\0"):
+                    os.kill(int(pid), signal.SIGKILL)
+        except OSError:
+            pass
 
 
 def _drep_gruppe(pid: int) -> None:

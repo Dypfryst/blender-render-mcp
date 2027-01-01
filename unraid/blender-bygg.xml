@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>blender-bygg</Name>
-  <Repository>ghcr.io/dypfryst/blender-render-mcp:0.3.1</Repository>
+  <Repository>ghcr.io/dypfryst/blender-render-mcp:0.4.0</Repository>
   <Registry>https://github.com/Dypfryst/blender-render-mcp/pkgs/container/blender-render-mcp</Registry>
   <Network>none</Network>
   <MyIP/>
@@ -14,7 +14,7 @@
   <WebUI/>
   <TemplateURL>https://raw.githubusercontent.com/Dypfryst/blender-render-mcp/main/unraid/blender-bygg.xml</TemplateURL>
   <Icon>https://download.blender.org/branding/blender_logo_socket.png</Icon>
-  <ExtraParams>--user=99:100 --read-only --tmpfs=/tmp --cap-drop=ALL --security-opt=no-new-privileges --memory=24g --pids-limit=1024</ExtraParams>
+  <ExtraParams>--user=99:100 --read-only --tmpfs=/tmp --cap-drop=ALL --security-opt=no-new-privileges --memory=32g --cpus=14 --cpu-shares=256 --pids-limit=1024</ExtraParams>
   <PostArgs>bygger</PostArgs>
   <CPUset/>
   <DateInstalled/>

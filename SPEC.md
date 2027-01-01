@@ -8,7 +8,7 @@ Tjenesten lar Claude sende Blender-renderjobber til RTX 3080 i Unraid-serveren o
 
 - Én Docker-container på Unraid med MCP-server, kø og renderprosess.
 - Brukes bare av Claude (Claude Code og Claude Desktop på PC-en) over hjemmenettet. Ingen manuell innsending og ingen nettside.
-- Flere chattråder kan sende jobber samtidig. Jobbene legges i kø og rendres én om gangen.
+- Flere chattråder kan sende jobber samtidig. Jobbene legges i kø og rendres én om gangen, med korte jobber (høyst 3 bilder) foran lange.
 - Ett skjermkort: RTX 3080 med 10 GB minne, delt med Plex, Ollama og andre tjenester.
 - Blender i containeren skal ha samme versjon som på PC-en: nyeste stabile, nå 5.3. Nøyaktig patchversjon låses ved bygging.
 - Resultatet havner i en delt mappe som PC-en ser som nettverksdisk, og Claude får et forhåndsvisningsbilde i svaret.
@@ -131,7 +131,7 @@ ffmpeg -framerate <filens fps> -i bilde_%04d.png -c:v libx264 -pix_fmt yuv420p -
 
 ## Bygging
 
-`bygg` kjører et Python-skript i Blender på prosessoren, i egen kø (`/config/bygg.db`) og egen tråd, så bygging og rendering går samtidig. Jobbmappen er `/data/render/bygg/bygg-<dato>_<nr>_<navn>/`.
+`bygg` kjører et Python-skript i Blender på prosessoren, i egen kø (`/config/bygg.db`), så bygging og rendering går samtidig. Opptil `BUILD_JOBS` jobber (standard 2) kjører samtidig når de gjelder ulike prosjekter. Jobber i samme prosjekt går etter hverandre. Jobber med `maks_minutter` på 5 eller mindre går foran lange, men en jobb som har ventet i 20 minutter, går ikke lenger bak i køen. Jobbmappen er `/data/render/bygg/bygg-<dato>_<nr>_<navn>/`.
 
 **Låsen.** Byggeskript kjøres aldri uten en lås. Tjenesten velger selv, og `helse` sier hvilken som gjelder:
 
@@ -150,7 +150,7 @@ ffmpeg -framerate <filens fps> -i bilde_%04d.png -c:v libx264 -pix_fmt yuv420p -
 
 **Disk.** Et skript stoppes når det har over `MAX_BUILD_UT_GB` i `UT` og `TMP`, eller når ledig disk kommer under `MIN_FREE_GB`.
 
-**Byggecontaineren** er samme image, startet med argumentet `bygger` og malen `unraid/blender-bygg.xml`: ingen nett, bruker 99:100, skrivebeskyttet, ingen rettigheter (`--cap-drop=ALL`) og 24 GB minne. Den har tre mapper: `prosjekter`, `inn` (bare lesing) og `ut`. Den nekter å starte med nett, nøkkel eller som root.
+**Byggecontaineren** er samme image, startet med argumentet `bygger` og malen `unraid/blender-bygg.xml`: ingen nett, bruker 99:100, skrivebeskyttet, ingen rettigheter (`--cap-drop=ALL`), 32 GB minne, høyst 14 kjerner og lav prioritet på prosessoren (`--cpu-shares=256`), så de andre tjenestene på serveren går foran. Bruker jobbene over `MAX_BUILD_TOTAL_GB` (28) til sammen, stoppes den nyeste. Skriptene kjører som samme bruker, så låsen skiller ikke to samtidige jobber fra hverandre. Den har tre mapper: `prosjekter`, `inn` (bare lesing) og `ut`. Den nekter å starte med nett, nøkkel eller som root.
 
 Jobbene går som filer gjennom `/config/bygg`: render-tjenesten skriver `inn/<jobb>.json`, og containeren svarer i `ut/<jobb>/`. Fjernes jobbfilen, stoppes skriptet. Et skript kan endre alt i `ut`, så render-tjenesten leser bare vanlige filer der, uten å følge lenker og med størrelsesgrense. Containeren skriver `ut/_puls.json` hvert annet sekund. Er pulsen over 20 sekunder gammel, regnes den som stoppet.
 
@@ -205,6 +205,8 @@ Alt styres med miljøvariabler i Unraid-malen. Blender-versjonen settes som bygg
 | `MAX_FRAME_MINUTES` | 60 | Lengste tid uten nytt bilde |
 | `MIN_FREE_GB` | 50 | Minste ledige plass på `/data` før start |
 | `MIN_FREE_VRAM_GB` | 6 | Under dette: advarsel i `status` |
+| `BUILD_JOBS` | 2 | Bygge-jobber samtidig. Settes i malen til `blender-bygg` |
+| `MAX_BUILD_TOTAL_GB` | 28 | Samlet minne for bygge-jobbene |
 | `ALLOW_CPU` | false | Tillat rendering på prosessor hvis GPU mangler |
 | `PUID` / `PGID` / `UMASK` | 99 / 100 / 000 | Unraids standardbruker og rettigheter |
 | `NVIDIA_VISIBLE_DEVICES` | GPU-UUID | Fra Nvidia-pluginen i Unraid |

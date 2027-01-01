@@ -1,5 +1,13 @@
 # Endringslogg
 
+## 0.4.0 – ikke utgitt
+
+- To bygge-jobber kan kjøre samtidig når de gjelder ulike prosjekter (`BUILD_JOBS`). Samme prosjekt går fortsatt etter hverandre.
+- Korte jobber går foran lange i begge køene. En jobb som har ventet i 20 minutter, går ikke lenger bak.
+- `blender-bygg` får høyst 14 kjerner, lav prioritet på prosessoren og 32 GB minne, så resten av serveren går foran. Krever ny mal.
+- Blir minnet for knapt med to jobber, stoppes den nyeste (`MAX_BUILD_TOTAL_GB`).
+- `helse` viser alle bygge-jobbene som kjører, som liste, og hvor mange som kan gå samtidig.
+
 ## 0.3.1 – 2026-12-29
 
 - Bygging virker på Unraid. Kjernen der mangler Landlock, så 0.3.0 slo byggingen av. Nå kjører skriptene i en egen container, `blender-bygg`, uten nett, nøkkel og skjermkort, og bare med prosjektmappene.

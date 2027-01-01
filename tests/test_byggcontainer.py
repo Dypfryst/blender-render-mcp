@@ -159,3 +159,73 @@ def test_nettsjekk(tmp_path):
     (tmp_path / "eth0").mkdir()
     (tmp_path / "eth0" / "flags").write_text("0x1003\n")
     assert aktive_nett(str(tmp_path)) == ["eth0"]
+
+
+def vent_paa(sjekk, sek=15):
+    frist = time.time() + sek
+    while not sjekk() and time.time() < frist:
+        time.sleep(0.05)
+    assert sjekk()
+
+
+def test_to_prosjekter_samtidig(oppsett):
+    """Jobbene venter på hverandre, så begge blir bare ferdige hvis de går samtidig."""
+    _, tj, container, tmp = oppsett
+    (tmp / "data/prosjekter/bil").mkdir()
+    start(container, tj)
+    assert tj.helse()["bygg"]["samtidig"] == 2
+    kode = ("import os, time\nopen('her','w').close()\nfrist = time.time() + 15\n"
+            "while not os.path.exists('../{}/her'):\n    assert time.time() < frist\n    time.sleep(.05)")
+    a = tj.bygg(prosjekt="hus", skript=kode.format("bil"))["jobb_id"]
+    b = tj.bygg(prosjekt="bil", skript=kode.format("hus"))["jobb_id"]
+    vent_paa(lambda: tj.status(a)["tilstand"] == tj.status(b)["tilstand"] == "ferdig")
+
+
+def test_samme_prosjekt_etter_hverandre(oppsett):
+    _, tj, container, tmp = oppsett
+    start(container, tj)
+    kode = "import os, time\nassert not os.path.exists('laas')\nopen('laas','w').close()\ntime.sleep(.5)\nos.remove('laas')"
+    jobber = [tj.bygg(prosjekt="hus", skript=kode)["jobb_id"] for _ in range(3)]
+    vent_paa(lambda: all(tj.status(j)["tilstand"] == "ferdig" for j in jobber))
+
+
+def test_en_jobb_stopper_ikke_den_andre(oppsett):
+    """Avbrudd og opprydding gjelder bare egen jobb, også prosesser den har sluppet løs."""
+    _, tj, container, tmp = oppsett
+    (tmp / "data/prosjekter/bil").mkdir()
+    start(container, tj)
+    lang = tj.bygg(prosjekt="hus", skript="import time\nopen('i gang','w').close()\ntime.sleep(4)\nresultat = 1")["jobb_id"]
+    vent_paa((tmp / "data/prosjekter/hus/i gang").exists)
+    kort = tj.bygg(prosjekt="bil", vent_sekunder=10, skript="import subprocess\n"
+                   "resultat = subprocess.Popen(['sleep', '300'], start_new_session=True).pid")
+    assert kort["tilstand"] == "ferdig", kort
+    vent_paa(lambda: not _lever(kort["resultat"]))
+    henger = tj.bygg(prosjekt="bil", skript="import time; time.sleep(60)")["jobb_id"]
+    vent_paa(lambda: tj.status(henger)["tilstand"] == "kjører")
+    assert tj.avbryt(henger)["tilstand"] == "avbrutt"
+    assert tj.status(lang)["tilstand"] == "kjører"
+    vent_paa(lambda: tj.status(lang)["tilstand"] == "ferdig")
+    assert tj.status(lang)["resultat"] == 1
+
+
+def _lever(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+def test_samlet_minne_stopper_den_nyeste(oppsett):
+    _, _, container, _ = oppsett
+    container.jobber = {"gammel": 0.0, "ny": 0.0}
+    assert container._minne("gammel", 20) is None
+    assert container._minne("ny", 5) is None
+    assert "MAX_BUILD_TOTAL_GB" in container._minne("ny", 12)
+    assert container._minne("gammel", 23) is None
+
+
+def test_eldre_container_tar_en_om_gangen(oppsett):
+    cfg, tj, _, _ = oppsett
+    bytte.skriv_json(f"{cfg.bytte_ut}/{bytte.PULS}", {"tid": time.time(), "versjon": "0.3.1"})
+    assert tj.helse()["bygg"]["samtidig"] == 1

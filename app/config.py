@@ -26,7 +26,9 @@ class Config:
     min_free_vram_gb: float = 6
     allow_cpu: bool = False
     max_build_minutes: float = 120
-    max_build_gb: float = 24
+    max_build_gb: float = 24  # per jobb
+    max_build_total_gb: float = 28  # alle bygge-jobbene til sammen
+    build_jobs: int = 2  # så mange bygge-jobber samtidig, i ulike prosjekter
     max_build_ut_gb: float = 20
     bytte_dir: str = ""  # tom = <config_dir>/bygg. Byggecontaineren har den på /bytte
     bygg_uten_sperre: bool = False  # bare til feilsøking: skriptene når da alt containeren når
@@ -80,6 +82,8 @@ class Config:
         c.allow_cpu = _bool(m.get("ALLOW_CPU", "false"))
         c.max_build_minutes = float(m.get("MAX_BUILD_MINUTES", c.max_build_minutes))
         c.max_build_gb = float(m.get("MAX_BUILD_GB", c.max_build_gb))
+        c.max_build_total_gb = float(m.get("MAX_BUILD_TOTAL_GB", c.max_build_total_gb))
+        c.build_jobs = max(1, int(m.get("BUILD_JOBS", c.build_jobs)))
         c.max_build_ut_gb = float(m.get("MAX_BUILD_UT_GB", c.max_build_ut_gb))
         c.bytte_dir = m.get("BYTTE_DIR", c.bytte_dir)
         c.bygg_uten_sperre = _bool(m.get("BYGG_UTEN_SPERRE", "false"))

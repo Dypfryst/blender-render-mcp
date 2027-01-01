@@ -1,6 +1,7 @@
 """Bygge-jobber: kjører et Python-skript i Blender på serveren, låst til én prosjektmappe.
 
-Egen kø og egen tråd ved siden av renderkøen, fordi bygging bare bruker prosessoren.
+Egen kø ved siden av renderkøen, fordi bygging bare bruker prosessoren. Jobber i ulike prosjekter kan
+kjøre samtidig i byggecontaineren (BUILD_JOBS). To jobber i samme prosjekt kjører alltid etter hverandre.
 Kommer det en feil, eller starter tjenesten på nytt, kjøres jobben ikke om igjen av seg selv.
 """
 
@@ -46,8 +47,7 @@ class Byggtjeneste(threading.Thread):
         self.vekk = threading.Event()
         self.stopp_alt = threading.Event()
         self._las = threading.Lock()
-        self._jobb_id: str | None = None
-        self._avbryt = False
+        self._aktive: dict[str, bool] = {}  # jobbene som kjører, og om de er bedt om å stoppe
         self._ferdig = threading.Condition()
 
     # --- Mottak -------------------------------------------------------------------------
@@ -191,8 +191,8 @@ class Byggtjeneste(threading.Thread):
         jid = j["jobb_id"]
         if self.ko.avslutt(jid, "avbrutt", "Avbrutt etter ønske."):
             with self._las:
-                if self._jobb_id == jid:
-                    self._avbryt = True
+                if jid in self._aktive:
+                    self._aktive[jid] = True
         return {"jobb_id": jid, "tilstand": self.ko.hent(jid)["tilstand"],
                 "melding": "Filer skriptet rakk å lagre i prosjektet, blir liggende."}
 
@@ -203,7 +203,7 @@ class Byggtjeneste(threading.Thread):
         if modus == "landlock" and hasattr(os, "geteuid") and os.geteuid() == 0:
             tekst += ", men svakere fordi tjenesten kjører som root. Sett PUID til 99."
         svar = {"klar": modus is not None, "laas": tekst, "landlock_abi": sperre.abi(),
-                "kjorer": self._jobb_id, "i_koen": len(self.ko.ventende())}
+                "kjorer": list(self._aktive), "samtidig": self._plasser(), "i_koen": len(self.ko.ventende())}
         if puls:
             svar["byggecontainer"] = str(puls.get("versjon"))[:20]
             if puls.get("landlock"):
@@ -229,30 +229,45 @@ class Byggtjeneste(threading.Thread):
 
     def run(self) -> None:
         while not self.stopp_alt.is_set():
-            jobb = None
             try:
-                jobb = self.ko.neste()
+                jobb = self.ko.neste(samtidig=self._plasser())
                 if jobb is None:
                     self.vekk.wait(5)
                     self.vekk.clear()
                     continue
-                self._kjor(jobb)
-            except Exception as feil:  # noqa: BLE001
-                log.exception("Uventet feil i byggeprosessen")
-                if jobb:
-                    self.ko.avslutt(jobb["jobb_id"], "feilet", f"Uventet feil: {feil!r}")
-                else:
-                    time.sleep(5)
-            finally:
                 with self._las:
-                    self._jobb_id, self._avbryt = None, False
-                with self._ferdig:
-                    self._ferdig.notify_all()
+                    self._aktive[jobb["jobb_id"]] = False
+                threading.Thread(target=self._en, args=(jobb,), name=jobb["jobb_id"], daemon=True).start()
+            except Exception:  # noqa: BLE001
+                log.exception("Uventet feil i byggeprosessen")
+                time.sleep(5)
+
+    def _plasser(self) -> int:
+        """Uten byggecontaineren kjører én om gangen. Containeren sier selv hvor mange den tar."""
+        try:
+            return max(1, min(self.cfg.build_jobs, int((self._puls() or {}).get("plasser", 1))))
+        except (TypeError, ValueError):
+            return 1
+
+    def _skal_avbrytes(self, jid: str) -> bool:
+        return self._aktive.get(jid, False)
+
+    def _en(self, jobb: dict) -> None:
+        jid = jobb["jobb_id"]
+        try:
+            self._kjor(jobb)
+        except Exception as feil:  # noqa: BLE001
+            log.exception("Uventet feil i bygge-jobb %s", jid)
+            self.ko.avslutt(jid, "feilet", f"Uventet feil: {feil!r}")
+        finally:
+            with self._las:
+                self._aktive.pop(jid, None)
+            with self._ferdig:
+                self._ferdig.notify_all()
+            self.vekk.set()
 
     def _kjor(self, jobb: dict) -> None:
         jid, mappe, inn = jobb["jobb_id"], jobb["mappe"], jobb["innstillinger"]
-        with self._las:
-            self._jobb_id, self._avbryt = jid, False
         if self.ko.hent(jid)["tilstand"] == "avbrutt":
             return
         skriv_jobb_json(self.ko.hent(jid))
@@ -269,10 +284,10 @@ class Byggtjeneste(threading.Thread):
             with open(f"{mappe}/logg.txt", "a", encoding="utf-8") as logg:
                 logg.write(f"[{tid(start)}] Starter bygge-jobb {jid}\n")
                 logg.flush()
-                svar = kjor(self.cfg, self.blender, inn, mappe, skript, logg, modus == "landlock", lambda: self._avbryt)
+                svar = kjor(self.cfg, self.blender, inn, mappe, skript, logg, modus == "landlock", lambda: self._skal_avbrytes(jid))
             shutil.rmtree(f"{mappe}/tmp", ignore_errors=True)
         self.ko.oppdater(jid, info={"endrede_filer": self._endrede(inn["prosjekt"], start)})
-        if svar.get("avbrutt") or self._avbryt:
+        if svar.get("avbrutt") or self._skal_avbrytes(jid):
             self.ko.avslutt(jid, "avbrutt", "Avbrutt etter ønske.")
         elif svar.get("ok") is True:
             self.ko.avslutt(jid, "ferdig")
@@ -313,7 +328,7 @@ class Byggtjeneste(threading.Thread):
                 naa = time.time()
                 if self._puls():
                     sist_puls = naa
-                if svar is None and self._avbryt:
+                if svar is None and self._skal_avbrytes(jid):
                     svar = {"ok": False, "avbrutt": True}
                     bytte.fjern(jobbfil)
                     stopp = naa + 10  # gi containeren tid til å stoppe skriptet

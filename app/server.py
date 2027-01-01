@@ -27,7 +27,8 @@ INSTRUKSJONER = """Bygging og rendering med Blender på Unraid-serveren (RTX 308
 Bygg modeller og scener med bygg, som kjører et Python-skript i Blender på serveren.
 Lagre .blend-filen på den delte disken (B:\\prosjekter\\<prosjekt>\\), send den med send_render,
 følg med med status hvert 30.–60. sekund, og hent resultatet med resultat.
-Jobber fra alle tråder deler én kø og rendres én om gangen."""
+Jobber fra alle tråder deler én kø og rendres én om gangen. Korte jobber går foran lange.
+To bygge-jobber kan kjøre samtidig når de gjelder ulike prosjekter."""
 
 
 class BearerNokkel:
@@ -67,7 +68,7 @@ def lag_mcp(tjeneste: Tjeneste) -> MCPServer:
             "lagre('scene.blend') lagrer i prosjektet med relative stier. Bibliotekene ligger i "
             "/data/prosjekter/modellbibliotek og teksturbibliotek. Velg dem bare som prosjekt når noe skal legges til der. "
             "Sett variabelen resultat for å få data tilbake, og legg bilder i UT for å se dem med resultat. "
-            "Små jobber: sett vent_sekunder til 30–45, så kommer svaret med en gang. Ellers følges jobben med status."
+            "Små jobber: sett vent_sekunder til 30–45, så kommer svaret med en gang, og maks_minutter til 5 eller mindre, så går de foran lange jobber i køen. Ellers følges jobben med status."
         ),
         annotations=ToolAnnotations(destructiveHint=True, idempotentHint=False, openWorldHint=False),
     )

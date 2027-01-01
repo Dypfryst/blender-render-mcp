@@ -28,12 +28,14 @@ class Bygger:
         self.inn, self.ut = cfg.bytte_inn, cfg.bytte_ut
         self.laas = not cfg.bygg_uten_sperre and sperre.abi() >= sperre.MINSTE_ABI
         self.stopp_alt = threading.Event()
-        self.jobb: str | None = None
+        self.jobber: dict[str, float] = {}  # jobbene som kjører, eldste først, med minnebruk i GB
+        self._las = threading.Lock()
 
     def _puls(self) -> None:
         while not self.stopp_alt.is_set():
             try:
-                bytte.skriv_json(f"{self.ut}/{bytte.PULS}", {"tid": time.time(), "versjon": __version__, "jobb": self.jobb,
+                bytte.skriv_json(f"{self.ut}/{bytte.PULS}", {"tid": time.time(), "versjon": __version__, "jobber": list(self.jobber),
+                                                             "plasser": self.cfg.build_jobs,
                                                              "landlock": self.laas})
             except OSError as feil:
                 log.warning("Klarte ikke å skrive pulsen: %s", feil)
@@ -48,7 +50,11 @@ class Bygger:
         while not self.stopp_alt.is_set():
             try:
                 for jid in self._nye():
-                    self._en(jid)
+                    with self._las:
+                        if jid in self.jobber or len(self.jobber) >= self.cfg.build_jobs:
+                            continue
+                        self.jobber[jid] = 0.0
+                    threading.Thread(target=self._en, args=(jid,), daemon=True).start()
             except Exception:  # noqa: BLE001
                 log.exception("Uventet feil")
             self.stopp_alt.wait(0.3)
@@ -64,38 +70,53 @@ class Bygger:
         os.makedirs(f"{self.ut}/{jid}", exist_ok=True)
         bytte.skriv_json(f"{self.ut}/{jid}/svar.json", svar)
 
+    def _minne(self, jid: str, gb: float) -> str | None:
+        """Blir det for mye til sammen, stoppes den nyeste jobben, så den eldste får gjøre seg ferdig."""
+        with self._las:
+            self.jobber[jid] = gb
+            sum_, nyeste = sum(self.jobber.values()), list(self.jobber)[-1]
+            if len(self.jobber) < 2 or sum_ <= self.cfg.max_build_total_gb or jid != nyeste:
+                return None
+        return (f"Bygge-jobbene brukte {sum_:.0f} GB minne til sammen, over grensen på {self.cfg.max_build_total_gb:g} GB "
+                "(MAX_BUILD_TOTAL_GB). Den nyeste ble stoppet. Send den på nytt når den andre er ferdig.")
+
     def _en(self, jid: str) -> None:
-        inn = bytte.les_json(self.inn, f"{jid}.json", maks=20_000_000)
-        if inn is None:
-            return
-        self.jobb = jid
-        mappe = f"{self.ut}/{jid}"
-        log.info("Starter %s", jid)
+        svar = None
         try:
-            for under in ("ut", "tmp"):
-                os.makedirs(f"{mappe}/{under}", exist_ok=True)
-            skript = inn["skript"]
-            if inn.get("kode") is not None:
-                skript = f"{mappe}/skript.py"
-                with open(skript, "w", encoding="utf-8") as f:
-                    f.write(inn["kode"])
-            with open(f"{mappe}/logg.txt", "w", encoding="utf-8") as logg:
-                logg.write(f"[{tid(time.time())}] Starter bygge-jobb {jid}\n")
-                logg.flush()
-                svar = kjor(self.cfg, self.blender, inn, mappe, skript, logg, self.laas,
-                            lambda: not os.path.exists(f"{self.inn}/{jid}.json"))
+            inn = bytte.les_json(self.inn, f"{jid}.json", maks=20_000_000)
+            if inn is not None:
+                svar = self._kjor(jid, inn)
         except Exception as feil:  # noqa: BLE001
             log.exception("Jobb %s feilet", jid)
             svar = {"ok": False, "avbrutt": False, "feil": f"Uventet feil i byggecontaineren: {feil!r}"}
-        finally:
-            self.jobb = None
-        _drep_resten()
-        bytte.fjern_mappe(f"{mappe}/tmp")
-        try:
-            self._svar(jid, svar)
-        except OSError as feil:
-            log.warning("Klarte ikke å svare på %s: %s", jid, feil)
+        mappe = f"{self.ut}/{jid}"
+        with self._las:  # ingen ny jobb kan starte mens alt stoppes
+            if list(self.jobber) == [jid]:
+                _drep_resten()
+            bytte.fjern_mappe(f"{mappe}/tmp")
+            try:
+                if svar is not None:
+                    self._svar(jid, svar)
+            except OSError as feil:
+                log.warning("Klarte ikke å svare på %s: %s", jid, feil)
+            del self.jobber[jid]
         log.info("Ferdig med %s: %s", jid, svar)
+
+    def _kjor(self, jid: str, inn: dict) -> dict:
+        mappe = f"{self.ut}/{jid}"
+        log.info("Starter %s", jid)
+        for under in ("ut", "tmp"):
+            os.makedirs(f"{mappe}/{under}", exist_ok=True)
+        skript = inn["skript"]
+        if inn.get("kode") is not None:
+            skript = f"{mappe}/skript.py"
+            with open(skript, "w", encoding="utf-8") as f:
+                f.write(inn["kode"])
+        with open(f"{mappe}/logg.txt", "w", encoding="utf-8") as logg:
+            logg.write(f"[{tid(time.time())}] Starter bygge-jobb {jid}\n")
+            logg.flush()
+            return kjor(self.cfg, self.blender, inn, mappe, skript, logg, self.laas,
+                        lambda: not os.path.exists(f"{self.inn}/{jid}.json"), lambda gb: self._minne(jid, gb))
 
 
 def _drep_resten() -> None:

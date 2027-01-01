@@ -1,7 +1,8 @@
 """Jobbkøen, lagret i SQLite slik at ingen jobber forsvinner ved omstart.
 
 Tilstander: forbereder → venter → kjører → ferdig | feilet | avbrutt.
-Rekkefølge blant ventende: gjenopptatte jobber først, så haster, så eldste først.
+Rekkefølge blant ventende: gjenopptatte jobber først, så haster, så korte jobber, så eldste først.
+En jobb som har ventet lenge, regnes som kort, så lange jobber ikke blir stående.
 """
 
 from __future__ import annotations
@@ -46,7 +47,15 @@ CREATE TABLE IF NOT EXISTS jobber (
 """
 
 _JSON_FELT = ("innstillinger", "info", "advarsler", "bilder")
-_REKKEFOLGE = "gjenopptatt DESC, prioritet ASC, nr ASC"
+KORT_BILDER = 3  # renderjobber med så få bilder regnes som korte
+KORT_MINUTTER = 5  # bygge-jobber med så lav maks_minutter regnes som korte
+VENTET_LENGE = 20 * 60
+
+
+def _rekkefolge(naa: float) -> str:
+    kort = (f"COALESCE(json_extract(innstillinger, '$.maks_minutter') <= {KORT_MINUTTER},"
+            f" json_array_length(bilder) <= {KORT_BILDER})")
+    return f"gjenopptatt DESC, prioritet ASC, ({kort} OR opprettet <= {float(naa) - VENTET_LENGE!r}) DESC, nr ASC"
 
 
 def slug(navn: str) -> str:
@@ -124,13 +133,17 @@ class Ko:
 
     # --- Renderprosessen ---------------------------------------------------------
 
-    def neste(self, naa: float | None = None) -> dict[str, Any] | None:
-        """Tar neste ventende jobb og setter den til 'kjører'."""
+    def neste(self, naa: float | None = None, samtidig: int = 1) -> dict[str, Any] | None:
+        """Tar neste ventende jobb og setter den til 'kjører'. Kan flere kjøre samtidig, må de være i ulike prosjekter."""
         naa = time.time() if naa is None else naa
         with self._tx() as db:
-            if db.execute("SELECT 1 FROM jobber WHERE tilstand = 'kjører'").fetchone():
+            opptatt = [json.loads(r[0]).get("prosjekt") for r in db.execute(
+                "SELECT innstillinger FROM jobber WHERE tilstand = 'kjører'")]
+            if len(opptatt) >= samtidig:
                 return None
-            rad = db.execute(f"SELECT * FROM jobber WHERE tilstand = 'venter' ORDER BY {_REKKEFOLGE} LIMIT 1").fetchone()
+            rad = next((r for r in db.execute(
+                f"SELECT * FROM jobber WHERE tilstand = 'venter' ORDER BY {_rekkefolge(naa)}").fetchall()
+                if not opptatt or json.loads(r["innstillinger"]).get("prosjekt") not in opptatt), None)
             if rad is None:
                 return None
             db.execute(
@@ -201,7 +214,7 @@ class Ko:
 
     def ventende(self) -> list[dict[str, Any]]:
         with self._tx() as db:
-            return [self._rad(r) for r in db.execute(f"SELECT * FROM jobber WHERE tilstand = 'venter' ORDER BY {_REKKEFOLGE}")]
+            return [self._rad(r) for r in db.execute(f"SELECT * FROM jobber WHERE tilstand = 'venter' ORDER BY {_rekkefolge(time.time())}")]
 
     def aktive(self) -> list[dict[str, Any]]:
         with self._tx() as db:

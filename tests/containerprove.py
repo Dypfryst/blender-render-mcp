@@ -143,6 +143,15 @@ def navn(p):
 resultat = [p for p in os.listdir('/proc') if p.isdigit() and '4242' in navn(p)]
 """)
 sjekk(s["resultat"] == [], "prosesser fra forrige jobb er borte, og containeren lever")
+os.makedirs(f"{ROT}/data/prosjekter/bil")
+os.chmod(f"{ROT}/data/prosjekter/bil", 0o777)
+lang = kall("bygg", prosjekt="bil", skript="import time; open('i gang', 'w').close(); time.sleep(25); resultat = 7")["jobb_id"]
+while not os.path.exists(f"{ROT}/data/prosjekter/bil/i gang"):
+    time.sleep(0.5)
+sjekk(bygg("resultat = 2")["resultat"] == 2 and kall("status", jobb_id=lang)["tilstand"] == "kjører", "to prosjekter bygger samtidig")
+while (t := kall("status", jobb_id=lang))["tilstand"] == "kjører":
+    time.sleep(1)
+sjekk(t.get("resultat") == 7, "og den korte stoppet ikke den lange")
 sh("docker", "restart", "-t", "2", "prove-bygg")
 time.sleep(5)
 sjekk(bygg("resultat = 1")["resultat"] == 1, "virker etter omstart")
