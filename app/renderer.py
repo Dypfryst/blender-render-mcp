@@ -30,6 +30,7 @@ class Renderprosess(threading.Thread):
         self.ko = ko
         self.blender = blender or [cfg.blender_bin]  # liste, slik at testene kan bruke en falsk Blender
         self.nvidia = nvidia
+        self.hjelper = None  # settes når PC-en kan hjelpe til
         self.vekk = threading.Event()
         self.stopp_alt = threading.Event()
         self._las = threading.Lock()
@@ -62,7 +63,7 @@ class Renderprosess(threading.Thread):
     def run(self) -> None:
         while not self.stopp_alt.is_set():
             try:
-                jobb = self.ko.neste()
+                jobb = self.ko.neste(passer=lambda j: self.hjelper is None or not self.hjelper.tar(j))
             except Exception:  # noqa: BLE001
                 log.exception("Klarte ikke å lese køen")
                 jobb = None
@@ -109,6 +110,11 @@ class Renderprosess(threading.Thread):
             self._avslutt(jobb, resultat, skriv)
         finally:
             loggfil.close()
+
+    def avslutt_fra_pc(self, jobb: dict) -> None:
+        """Bildene er laget på PC-en. Forhåndsvisning, kontaktark, video og varsel lages her."""
+        with open(f"{jobb['mappe']}/logg.txt", "a", encoding="utf-8") as loggfil:
+            self._avslutt(jobb, {"ok": True}, lambda t: loggfil.write(f"[{tid(time.time())}] {t} (rendret på PC-en)\n"))
 
     def _frigjor_grafikkminne(self, jid: str, skriv) -> None:
         if self.cfg.ollama_url:

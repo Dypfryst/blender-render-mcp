@@ -13,6 +13,7 @@ from functools import cached_property
 from . import __version__, gpu
 from .bygg import PREFIKS, ByggAvvist, Byggtjeneste
 from .config import Config
+from .hjelper import Hjelper
 from .jobb import (FORMATER, MOTORER, UgyldigJobb, bildefil, bildeliste, ferdige_bilder, siste_linjer,
                    sjekk_bilderute, skriv_jobb_json, tid)
 from .ko import AVSLUTTET, Ko
@@ -34,6 +35,8 @@ class Tjeneste:
         self.renderer = renderer
         self.blender = blender or [cfg.blender_bin]
         self.bygger = bygger or Byggtjeneste(cfg, blender=self.blender)
+        self.hjelper = Hjelper(cfg, ko, lambda: self.blender_versjon, renderer.avslutt_fra_pc, renderer.ny_jobb) if cfg.pc_token else None
+        renderer.hjelper = self.hjelper
 
     def _stier(self, linux: str) -> dict[str, str]:
         return begge(linux, self.cfg.data_dir, self.cfg.win_prefix)
@@ -53,7 +56,7 @@ class Tjeneste:
 
     def send_render(self, blend_fil: str, navn: str = "", motor: str = "fra_fil", bilder: str = "",
                     opplosning_prosent: int = 100, samples: int | None = None, format: str = "PNG",
-                    video: bool = False, prioritet: str = "normal") -> dict:
+                    video: bool = False, prioritet: str = "normal", maskin: str = "auto") -> dict:
         # 1. Mottak: sjekk innholdet før noe lages
         if motor not in MOTORER:
             raise Avvist(f"Ukjent motor «{motor}». Bruk CYCLES, BLENDER_EEVEE eller fra_fil.")
@@ -61,6 +64,8 @@ class Tjeneste:
             raise Avvist(f"Ukjent format «{format}». Bruk PNG, JPEG eller OPEN_EXR.")
         if prioritet not in ("normal", "haster"):
             raise Avvist("Prioritet må være normal eller haster.")
+        if maskin not in ("auto", "server", "pc"):
+            raise Avvist("maskin må være auto, server eller pc.")
         if not 1 <= int(opplosning_prosent) <= 1000:
             raise Avvist("opplosning_prosent må være mellom 1 og 1000.")
         if samples is not None and int(samples) < 1:
@@ -81,7 +86,7 @@ class Tjeneste:
 
         innstillinger = {
             "blend_fil": blend_fil, "motor": motor, "bilder": bilder or "", "opplosning_prosent": int(opplosning_prosent),
-            "samples": int(samples) if samples else None, "format": format, "video": bool(video), "prioritet": prioritet,
+            "samples": int(samples) if samples else None, "format": format, "video": bool(video), "prioritet": prioritet, "maskin": maskin,
         }
         navn = (navn or os.path.splitext(os.path.basename(linux))[0]).strip()
         jobb = self.ko.ny_jobb(navn, linux, innstillinger, prioritet, self.cfg.render_dir)
@@ -202,6 +207,7 @@ class Tjeneste:
             "startet": tid(jobb["startet"]),
             "anslatt_ferdig": None,
             "ferdig": tid(jobb["ferdig"]),
+            "maskin": jobb["maskin"] if jobb["startet"] else None,
             "advarsler": jobb["advarsler"],
             "jobbmappe": self._stier(jobb["mappe"]) if jobb["mappe"] else None,
         }
@@ -266,7 +272,7 @@ class Tjeneste:
             totalt = len(j["bilder"])
             return {
                 "jobb_id": j["jobb_id"], "navn": j["navn"], "tilstand": j["tilstand"],
-                "prioritet": "haster" if j["prioritet"] == 0 else "normal",
+                "prioritet": "haster" if j["prioritet"] == 0 else "normal", "maskin": j["maskin"] if j["startet"] else None,
                 "bilde": f"{j['bilder_ferdig']} av {totalt}" if totalt else None,
                 "opprettet": tid(j["opprettet"]), "ferdig": tid(j["ferdig"]),
             }
@@ -289,6 +295,7 @@ class Tjeneste:
             return {"jobb_id": jid, "tilstand": jobb["tilstand"], "melding": f"Jobben er allerede {jobb['tilstand']}."}
         self.ko.avslutt(jid, "avbrutt", "Avbrutt etter ønske.")
         stoppet = self.renderer.avbryt(jid)
+        paa_pc = jobb["tilstand"] == "kjører" and jobb["maskin"] == "pc"
         for _ in range(30):  # vent til renderprosessen har sluppet jobben, maks 15 s
             if not stoppet or self.renderer.gjeldende() != jid:
                 break
@@ -298,7 +305,7 @@ class Tjeneste:
         return {
             "jobb_id": jid,
             "tilstand": "avbrutt",
-            "melding": ("Blender er stoppet. " if stoppet else "Jobben var ikke startet. ") + f"{ferdige} ferdige bilder er beholdt.",
+            "melding": ("Blender er stoppet. " if stoppet else "PC-en stopper om noen sekunder. " if paa_pc else "Jobben var ikke startet. ") + f"{ferdige} ferdige bilder er beholdt.",
             "jobbmappe": self._stier(jobb["mappe"]),
         }
 
@@ -327,5 +334,6 @@ class Tjeneste:
             "ollama": bool(self.cfg.ollama_url),
             "varsling": bool(self.cfg.ntfy_url),
             "bygg": self.bygger.helse(),
+            "pc": self.hjelper.helse() if self.hjelper else "av (PC_TOKEN er ikke satt)",
             "tillat_cpu": self.cfg.allow_cpu,
         }

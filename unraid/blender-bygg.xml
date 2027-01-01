@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>blender-bygg</Name>
-  <Repository>ghcr.io/dypfryst/blender-render-mcp:0.4.0</Repository>
+  <Repository>ghcr.io/dypfryst/blender-render-mcp:0.5.0</Repository>
   <Registry>https://github.com/Dypfryst/blender-render-mcp/pkgs/container/blender-render-mcp</Registry>
   <Network>none</Network>
   <MyIP/>

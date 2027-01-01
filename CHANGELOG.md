@@ -1,5 +1,11 @@
 # Endringslogg
 
+## 0.5.0 – ikke utgitt
+
+- PC-en kan rendre jobber fra samme kø når den er på. Den er stengt 19:00–23:00 (`PC_STENGT`), og er den av, tar serveren alt. Slås på med `PC_TOKEN` og `pc/installer.ps1`.
+- `send_render` har fått `maskin` (auto, server eller pc). `status`, `koen` og `helse` viser hvor jobben går.
+- Køen får en ny kolonne ved første oppstart. 0.4.0 kan fortsatt lese den.
+
 ## 0.4.0 – 2027-01-01
 
 - To bygge-jobber kan kjøre samtidig når de gjelder ulike prosjekter (`BUILD_JOBS`). Samme prosjekt går fortsatt etter hverandre.

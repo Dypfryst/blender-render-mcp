@@ -15,7 +15,7 @@ import threading
 import time
 import unicodedata
 from contextlib import contextmanager
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 TILSTANDER = ("forbereder", "venter", "kjører", "ferdig", "feilet", "avbrutt")
 AKTIVE = ("forbereder", "kjører")
@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS jobber (
     opprettet       REAL NOT NULL,
     startet         REAL,
     ferdig          REAL,
-    feilmelding     TEXT
+    feilmelding     TEXT,
+    maskin          TEXT NOT NULL DEFAULT 'server'
 );
 """
 
@@ -76,6 +77,9 @@ class Ko:
         try:
             db.execute("PRAGMA journal_mode = WAL")
             db.executescript(_SKJEMA)
+            if "maskin" not in {r[1] for r in db.execute("PRAGMA table_info(jobber)")}:  # køer fra før 0.5.0
+                db.execute("ALTER TABLE jobber ADD COLUMN maskin TEXT NOT NULL DEFAULT 'server'")
+                db.commit()
         finally:
             db.close()
 
@@ -133,30 +137,33 @@ class Ko:
 
     # --- Renderprosessen ---------------------------------------------------------
 
-    def neste(self, naa: float | None = None, samtidig: int = 1) -> dict[str, Any] | None:
-        """Tar neste ventende jobb og setter den til 'kjører'. Kan flere kjøre samtidig, må de være i ulike prosjekter."""
+    def neste(self, naa: float | None = None, samtidig: int = 1, maskin: str = "server",
+              passer: Callable[[dict], bool] = lambda jobb: True) -> dict[str, Any] | None:
+        """Tar neste ventende jobb og setter den til 'kjører' på maskinen. Kan flere kjøre samtidig der, må de være
+        i ulike prosjekter. Jobber som ikke passer, blir stående."""
         naa = time.time() if naa is None else naa
         with self._tx() as db:
             opptatt = [json.loads(r[0]).get("prosjekt") for r in db.execute(
-                "SELECT innstillinger FROM jobber WHERE tilstand = 'kjører'")]
+                "SELECT innstillinger FROM jobber WHERE tilstand = 'kjører' AND maskin = ?", (maskin,))]
             if len(opptatt) >= samtidig:
                 return None
             rad = next((r for r in db.execute(
                 f"SELECT * FROM jobber WHERE tilstand = 'venter' ORDER BY {_rekkefolge(naa)}").fetchall()
-                if not opptatt or json.loads(r["innstillinger"]).get("prosjekt") not in opptatt), None)
+                if (not opptatt or json.loads(r["innstillinger"]).get("prosjekt") not in opptatt) and passer(self._rad(r))), None)
             if rad is None:
                 return None
             db.execute(
-                "UPDATE jobber SET tilstand = 'kjører', startet = COALESCE(startet, ?), gjenopptatt = 0 WHERE nr = ?",
-                (naa, rad["nr"]),
+                "UPDATE jobber SET tilstand = 'kjører', startet = COALESCE(startet, ?), gjenopptatt = 0, maskin = ? WHERE nr = ?",
+                (naa, maskin, rad["nr"]),
             )
             return self._rad(db.execute("SELECT * FROM jobber WHERE nr = ?", (rad["nr"],)).fetchone())
 
     def gjenopprett_etter_omstart(self) -> list[str]:
-        """Kjørende jobber settes først i køen igjen. Halvferdige forberedelser feiler."""
+        """Jobber serveren kjørte, settes først i køen igjen. Halvferdige forberedelser feiler. PC-en kjører videre."""
         with self._tx() as db:
-            gjenopptatt = [r["jobb_id"] for r in db.execute("SELECT jobb_id FROM jobber WHERE tilstand = 'kjører'")]
-            db.execute("UPDATE jobber SET tilstand = 'venter', gjenopptatt = 1 WHERE tilstand = 'kjører'")
+            gjenopptatt = [r["jobb_id"] for r in db.execute(
+                "SELECT jobb_id FROM jobber WHERE tilstand = 'kjører' AND maskin = 'server'")]
+            db.execute("UPDATE jobber SET tilstand = 'venter', gjenopptatt = 1 WHERE tilstand = 'kjører' AND maskin = 'server'")
             db.execute(
                 "UPDATE jobber SET tilstand = 'feilet', ferdig = ?,"
                 " feilmelding = 'Tjenesten startet på nytt under forberedelsen. Send jobben på nytt.'"
@@ -164,6 +171,19 @@ class Ko:
                 (time.time(),),
             )
             return gjenopptatt
+
+    def slipp_fra_pc(self, jobb_id: str, melding: str, feil: str | None = None) -> bool:
+        """Jobben går først i køen igjen. Med feil prøves den ikke på PC-en på nytt."""
+        with self._tx() as db:
+            rad = self._rad(db.execute("SELECT * FROM jobber WHERE jobb_id = ? AND tilstand = 'kjører' AND maskin = 'pc'",
+                                       (jobb_id,)).fetchone())
+            if rad is None:
+                return False
+            info = dict(rad["info"], pc_feil=feil) if feil else rad["info"]
+            advarsler = rad["advarsler"] + ([melding] if melding not in rad["advarsler"] else [])
+            db.execute("UPDATE jobber SET tilstand = 'venter', gjenopptatt = 1, maskin = 'server', gjeldende_bilde = NULL,"
+                       " info = ?, advarsler = ? WHERE nr = ?", (json.dumps(info), json.dumps(advarsler), rad["nr"]))
+            return True
 
     def feil_etter_omstart(self, melding: str) -> list[str]:
         """For jobber som ikke tåler å kjøres to ganger: de som var i gang, feiler. Ventende står."""

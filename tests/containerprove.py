@@ -67,6 +67,7 @@ for m in ("data/prosjekter/hus", "data/backup", "config"):
 open(f"{ROT}/data/backup/passord.txt", "w").write("hemmelig")
 sh("chmod", "-R", "777", ROT)
 sh("docker", "run", "-d", "--name", "prove-render", "-p", "8766:8765", "-e", f"MCP_TOKEN={NOKKEL}", "-e", "MIN_FREE_GB=0",
+   "-e", f"PC_TOKEN={NOKKEL}-pc", "-e", "PC_STENGT=",
    "-e", "ALLOW_CPU=true", "-v", f"{ROT}/data:/data", "-v", f"{ROT}/config:/config", IMAGE)
 for _ in range(60):
     if os.path.isdir(f"{ROT}/config/bygg/ut"):
@@ -157,5 +158,40 @@ sjekk(t.get("resultat") == 7, "og den korte stoppet ikke den lange")
 sh("docker", "restart", "-t", "2", "prove-bygg")
 time.sleep(5)
 sjekk(bygg("resultat = 1")["resultat"] == 1, "virker etter omstart")
-sh("docker", "rm", "-f", "prove-bygg", "prove-render")
+
+# PC-en som hjelper, her som en egen container med samme mappe. Først uten skjermkort, så serveren må overta
+def render(**kw):
+    jid = kall("send_render", blend_fil="B:\\prosjekter\\hus\\hus.blend", samples=1, **kw)["jobb_id"]
+    for _ in range(120):
+        t = kall("status", jobb_id=jid)
+        if t["tilstand"] in ("ferdig", "feilet"):
+            return t
+        time.sleep(1)
+    return t
+def start_pc(**ekstra_cfg):
+    sh("docker", "rm", "-f", "prove-pc", ok=False)
+    with open(f"{ROT}/pc/pc.json", "w") as f:
+        json.dump({"url": "http://172.17.0.1:8766", "token": f"{NOKKEL}-pc", "data": "/data", "blender": "blender", **ekstra_cfg}, f)
+    sh("docker", "run", "-d", "--name", "prove-pc", "--user=99:100", "-e", "HOME=/tmp", "-v", f"{ROT}/data:/data",
+       "-v", f"{ROT}/pc:/oppsett", "-v", f"{os.path.dirname(MAL)}/../pc:/app/pc:ro",
+       "--entrypoint", "/opt/venv/bin/python", IMAGE, "-m", "pc.hjelper", "/oppsett/pc.json")
+    for _ in range(60):
+        if kall("helse")["pc"]["tilstand"] == "ledig":
+            return
+        time.sleep(1)
+    raise SystemExit("PC-hjelperen ble ikke klar:\n" + sh("docker", "logs", "prove-pc", ok=False))
+os.makedirs(f"{ROT}/pc")
+os.chmod(f"{ROT}/pc", 0o777)
+start_pc()
+t = render(bilder="1")
+sjekk(t["tilstand"] == "ferdig" and t["maskin"] == "server" and "Feilet på PC-en" in t["advarsler"][0], "feiler PC-en, tar serveren jobben")
+sh("docker", "restart", "-t", "2", "prove-render")  # nullstiller pausen etter feilen
+time.sleep(5)
+start_pc(tillat_cpu=True)
+t = render(bilder="1-3")
+sjekk(t["tilstand"] == "ferdig" and t["maskin"] == "pc" and t["bilde"] == "3 av 3", "PC-en rendrer fra samme kø")
+sh("docker", "kill", "prove-pc")
+t = render(bilder="1")
+sjekk(t["tilstand"] == "ferdig" and t["maskin"] == "server", "er PC-en av, tar serveren jobben")
+sh("docker", "rm", "-f", "prove-bygg", "prove-render", "prove-pc")
 print("Alt virket.")

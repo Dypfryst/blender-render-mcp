@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>blender-render-mcp</Name>
-  <Repository>ghcr.io/dypfryst/blender-render-mcp:0.4.0</Repository>
+  <Repository>ghcr.io/dypfryst/blender-render-mcp:0.5.0</Repository>
   <Registry>https://github.com/Dypfryst/blender-render-mcp/pkgs/container/blender-render-mcp</Registry>
   <Network>bridge</Network>
   <MyIP/>
@@ -25,6 +25,8 @@
   <Config Name="Delt mappe (/data)" Target="/data" Default="/mnt/user/blender" Mode="rw" Description="Sharen blender. Her ligger prosjekter og ferdige renderinger. Samme mappe er B: på PC-en." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/blender</Config>
   <Config Name="Oppsett (/config)" Target="/config" Default="/mnt/user/appdata/blender-render-mcp" Mode="rw" Description="Køen (ko.db) og Blenders hurtiglager for GPU-kjerner. Tas med i appdata-backupen." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/blender-render-mcp</Config>
   <Config Name="MCP_TOKEN" Target="MCP_TOKEN" Default="" Mode="" Description="Hemmelig nøkkel Claude sender med på hvert kall. Påkrevd. Lag en lang tilfeldig nøkkel (minst 16 tegn, gjerne 40+)." Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="PC_TOKEN" Target="PC_TOKEN" Default="" Mode="" Description="Egen nøkkel for PC-en som hjelper. Lages av pc/installer.ps1 på PC-en. Ikke bruk MCP_TOKEN her. Tom = PC-en brukes ikke." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="PC_STENGT" Target="PC_STENGT" Default="19:00-23:00" Mode="" Description="Tiden PC-en holdes fri til spill. Tom = aldri stengt." Type="Variable" Display="always" Required="false" Mask="false">19:00-23:00</Config>
   <Config Name="NVIDIA_VISIBLE_DEVICES" Target="NVIDIA_VISIBLE_DEVICES" Default="" Mode="" Description="GPU-UUID for RTX 3080, starter med GPU-. Kopier fra Settings → Nvidia Driver." Type="Variable" Display="always" Required="true" Mask="false"/>
   <Config Name="NVIDIA_DRIVER_CAPABILITIES" Target="NVIDIA_DRIVER_CAPABILITIES" Default="all" Mode="" Description="La stå på all. Nødvendig for at EEVEE kan rendre uten skjerm." Type="Variable" Display="advanced" Required="true" Mask="false">all</Config>
   <Config Name="PORT" Target="PORT" Default="8765" Mode="" Description="Porten serveren lytter på inne i containeren. Må være lik MCP-port over." Type="Variable" Display="advanced" Required="false" Mask="false">8765</Config>

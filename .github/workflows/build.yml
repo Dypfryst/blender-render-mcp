@@ -29,8 +29,36 @@ jobs:
       - name: Kjør enhetstester
         run: python -m pytest -v
 
+  pc-hjelper:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pytest==9.1.1
+      - name: Prøv hjelperen på Windows
+        run: python -m pytest -v tests/test_pc_windows.py
+      - name: Prøv installasjonen, start, ny installasjon og fjerning
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $mappe = "$env:LOCALAPPDATA\blender-hjelper"
+          $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Blender-hjelper.lnk'
+          powershell -ExecutionPolicy Bypass -File pc\installer.ps1 -Blender C:\Windows\System32\where.exe -Url http://127.0.0.1:9
+          Start-Sleep 5
+          Get-Content "$mappe\hjelper.log"
+          if (-not (Select-String -Path "$mappe\hjelper.log" -Pattern 'er klar med')) { throw 'Hjelperen startet ikke' }
+          if (-not (Test-Path $lnk)) { throw 'Snarveien mangler' }
+          $for = (Get-Content "$mappe\config.json" -Raw | ConvertFrom-Json).token
+          if ($for.Length -ne 64) { throw 'Feil lengde paa noekkelen' }
+          powershell -ExecutionPolicy Bypass -File pc\installer.ps1 -Blender C:\Windows\System32\where.exe -UtenStart
+          if ((Get-Content "$mappe\config.json" -Raw | ConvertFrom-Json).token -ne $for) { throw 'Noekkelen ble byttet' }
+          powershell -ExecutionPolicy Bypass -File pc\installer.ps1 -Fjern
+          if ((Test-Path $mappe) -or (Test-Path $lnk)) { throw 'Ikke fjernet' }
+
   image:
-    needs: enhetstester
+    needs: [enhetstester, pc-hjelper]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:

@@ -20,6 +20,8 @@ class Config:
     unc_prefix: str = "\\\\192.168.1.215\\blender"
     ollama_url: str = ""
     ntfy_url: str = ""
+    pc_token: str = ""  # egen nøkkel for PC-en. Tom = PC-en brukes ikke
+    pc_stengt: str = "19:00-23:00"  # da tar PC-en bare jobber som er bestilt til den
     max_job_hours: float = 12
     max_frame_minutes: float = 60
     min_free_gb: float = 50
@@ -75,6 +77,8 @@ class Config:
         c.unc_prefix = m.get("UNC_PREFIX", c.unc_prefix)
         c.ollama_url = m.get("OLLAMA_URL", "").strip().rstrip("/")
         c.ntfy_url = m.get("NTFY_URL", "").strip()
+        c.pc_token = m.get("PC_TOKEN", "").strip()
+        c.pc_stengt = m.get("PC_STENGT", c.pc_stengt).strip()
         c.max_job_hours = float(m.get("MAX_JOB_HOURS", c.max_job_hours))
         c.max_frame_minutes = float(m.get("MAX_FRAME_MINUTES", c.max_frame_minutes))
         c.min_free_gb = float(m.get("MIN_FREE_GB", c.min_free_gb))

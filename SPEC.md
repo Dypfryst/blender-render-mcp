@@ -156,6 +156,20 @@ Jobbene går som filer gjennom `/config/bygg`: render-tjenesten skriver `inn/<jo
 
 **Omstart og feil.** En jobb som var i gang ved omstart, settes til feilet og kjøres ikke om igjen, fordi skriptet kan ha rukket å endre filer. Ventende jobber blir stående.
 
+## PC-en som hjelper
+
+Er `PC_TOKEN` satt, kan Windows-PC-en rendre jobber fra samme kø. Programmet `pc/hjelper.py` spør serveren hvert femte sekund (`POST /pc/hent`, `/pc/puls` og `/pc/ferdig`). Serveren kaller aldri PC-en. Bygging skjer bare på serveren.
+
+- **Hvem tar jobben:** Står PC-en ledig, tar den jobben. Ellers tar serveren den. Begge kan ha hver sin jobb samtidig.
+- **Spilletid:** I `PC_STENGT` (standard 19:00–23:00, serverens klokke) tar PC-en ikke jobber, og en jobb som går, stoppes og fortsetter på serveren.
+- **Beskjed på jobben:** `maskin=server` holder PC-en fri, og `maskin=pc` lar den jobbe også i spilletiden.
+- **PC-en er av:** Serveren tar alt. Forsvinner PC-en midt i en jobb, går jobben tilbake i køen etter 60 sekunder, og ferdige bilder beholdes.
+- **Feil på PC-en:** Jobben prøves på serveren, og PC-en får en pause på ti minutter.
+- **Versjoner:** PC-en må ha samme versjon av render-tjenesten og Blender som serveren. Ellers får den ikke jobber, og `helse` sier hva som er feil.
+- **Sikkerhet:** Egen nøkkel, som ikke virker mot `/mcp`. Skript i .blend-filer kjøres ikke. Bildene lages lokalt og kopieres når de er hele. Blender får lav prioritet.
+
+`pc/installer.ps1` lager nøkkelen og en snarvei i Oppstart, uten administrator. `-Fjern` tar alt bort.
+
 ## Samspill med andre GPU-tjenester og varsling
 
 Grafikkminnet frigjøres før hver jobb, og et varsel sendes når jobben er ferdig. Begge er valgfrie og slås på med miljøvariabler.
@@ -205,6 +219,8 @@ Alt styres med miljøvariabler i Unraid-malen. Blender-versjonen settes som bygg
 | `MAX_FRAME_MINUTES` | 60 | Lengste tid uten nytt bilde |
 | `MIN_FREE_GB` | 50 | Minste ledige plass på `/data` før start |
 | `MIN_FREE_VRAM_GB` | 6 | Under dette: advarsel i `status` |
+| `PC_TOKEN` | – | Egen nøkkel for PC-en som hjelper. Tom = av |
+| `PC_STENGT` | 19:00-23:00 | Tiden PC-en holdes fri. Tom = aldri |
 | `BUILD_JOBS` | 2 | Bygge-jobber samtidig. Settes i malen til `blender-bygg` |
 | `MAX_BUILD_TOTAL_GB` | 28 | Samlet minne for bygge-jobbene |
 | `ALLOW_CPU` | false | Tillat rendering på prosessor hvis GPU mangler |

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import logging
@@ -48,6 +49,46 @@ class BearerNokkel:
                             "body": json.dumps({"feil": "Mangler eller feil nøkkel (Authorization: Bearer <MCP_TOKEN>)."}).encode()})
                 return
         await self.app(scope, receive, send)
+
+
+class PcKall:
+    """POST /pc/hent, /pc/puls og /pc/ferdig, med egen nøkkel. PC-ens nøkkel virker ikke mot /mcp, og omvendt."""
+
+    def __init__(self, app, hjelper, nokkel: str):
+        self.app, self.hjelper = app, hjelper
+        self.forventet = f"Bearer {nokkel}".encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/pc/"):
+            await self.app(scope, receive, send)
+            return
+        kode, svar = await self._svar(scope, receive)
+        await send({"type": "http.response.start", "status": kode, "headers": [(b"content-type", b"application/json")]})
+        await send({"type": "http.response.body", "body": json.dumps(svar, ensure_ascii=False).encode()})
+
+    async def _svar(self, scope, receive) -> tuple[int, dict]:
+        if not hmac.compare_digest(dict(scope.get("headers") or []).get(b"authorization", b""), self.forventet):
+            return 401, {"feil": "Mangler eller feil nøkkel for PC-en."}
+        if scope["method"] != "POST":
+            return 405, {"feil": "Bare POST."}
+        kropp, mer = b"", True
+        while mer:
+            del_ = await receive()
+            kropp, mer = kropp + del_.get("body", b""), del_.get("more_body", False)
+            if len(kropp) > 100_000:
+                return 413, {"feil": "For stort kall."}
+        h = self.hjelper
+        try:
+            d = json.loads(kropp)
+            jid = str(d.get("jobb_id", ""))
+            kall = {"/pc/hent": lambda: h.hent(str(d["versjon"]), str(d["blender"])),
+                    "/pc/puls": lambda: h.puls(jid, d.get("bilde"), d.get("sek_per_bilde")),
+                    "/pc/ferdig": lambda: h.ferdig(jid, d.get("ok") is True, str(d.get("feil") or ""))}.get(scope["path"])
+            if kall is None:
+                return 404, {"feil": "Ukjent kall."}
+            return 200, await asyncio.to_thread(kall)
+        except (ValueError, KeyError, AttributeError, TypeError) as feil:
+            return 400, {"feil": f"Ugyldig kall: {feil!r}"}
 
 
 def lag_mcp(tjeneste: Tjeneste) -> MCPServer:
@@ -106,8 +147,9 @@ def lag_mcp(tjeneste: Tjeneste) -> MCPServer:
         format: Annotated[Literal["PNG", "JPEG", "OPEN_EXR"], Field(description="Filformat for bildene.")] = "PNG",
         video: Annotated[bool, Field(description="Lag video.mp4 av bildene når animasjonen er ferdig (krever PNG eller JPEG).")] = False,
         prioritet: Annotated[Literal["normal", "haster"], Field(description="haster går foran normal i køen, men avbryter aldri en jobb som kjører.")] = "normal",
+        maskin: Annotated[Literal["auto", "server", "pc"], Field(description="auto passer nesten alltid: PC-en (RTX 5080, 16 GB) tar jobben når den er på og det ikke er spilletid, ellers serveren. server = hold PC-en fri, når brukeren sier at han spiller eller trenger den. pc = bruk PC-en også i spilletiden, når han sier at den er ledig. Er PC-en av, tar serveren jobben uansett.")] = "auto",
     ) -> dict:
-        return kall(tjeneste.send_render, blend_fil, navn, motor, bilder, opplosning_prosent, samples, format, video, prioritet)
+        return kall(tjeneste.send_render, blend_fil, navn, motor, bilder, opplosning_prosent, samples, format, video, prioritet, maskin)
 
     @mcp.tool(
         description=(
@@ -166,16 +208,21 @@ def lag_app(cfg: Config, tjeneste: Tjeneste):
     mcp = lag_mcp(tjeneste)
     # Stateless: ingen økter som forsvinner når containeren startes på nytt.
     app = mcp.streamable_http_app(stateless_http=True, json_response=True, host="0.0.0.0")
-    return BearerNokkel(app, cfg.mcp_token)
+    app = BearerNokkel(app, cfg.mcp_token)
+    return PcKall(app, tjeneste.hjelper, cfg.pc_token) if tjeneste.hjelper else app
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", stream=sys.stdout)
     cfg = Config.fra_miljo()
+    os.environ.pop("PC_TOKEN", None)
     os.environ.pop("MCP_TOKEN", None)  # Blender-prosessene skal ikke arve nøkkelen
     sperre.skjul_prosess()
     if len(cfg.mcp_token) < 16:
         log.error("MCP_TOKEN mangler eller er kortere enn 16 tegn. Sett en lang tilfeldig nøkkel i Unraid-malen.")
+        sys.exit(1)
+    if cfg.pc_token and (len(cfg.pc_token) < 16 or cfg.pc_token == cfg.mcp_token):
+        log.error("PC_TOKEN må være minst 16 tegn, og en annen enn MCP_TOKEN.")
         sys.exit(1)
     for mappe in (cfg.data_dir, cfg.config_dir):
         if not os.path.isdir(mappe):
@@ -199,6 +246,9 @@ def main() -> None:
     renderer.start()
     log.info("Bygging: %s", tjeneste.bygger.helse())
     tjeneste.bygger.start()
+    if tjeneste.hjelper:
+        tjeneste.hjelper.start()
+        log.info("PC-en kan hjelpe til. Stengt: %s", cfg.pc_stengt or "aldri")
 
     log.info("MCP-serveren lytter på port %s, endepunkt /mcp", cfg.port)
     uvicorn.run(lag_app(cfg, tjeneste), host="0.0.0.0", port=cfg.port, log_level="warning")
