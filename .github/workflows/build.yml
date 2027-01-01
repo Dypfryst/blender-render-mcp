@@ -79,13 +79,13 @@ jobs:
 
       - name: Kjør alle tester inne i imaget med ekte Blender (på prosessoren)
         run: |
-          docker run --rm -v "$PWD/tests:/app/tests:ro" -e BLENDER_TEST=blender -e ALLOW_CPU=true \
+          docker run --rm -v "$PWD/tests:/app/tests:ro" -v "$PWD/pc:/app/pc:ro" -e BLENDER_TEST=blender -e ALLOW_CPU=true \
             --entrypoint sh blender-render-mcp:test -c \
             "/opt/venv/bin/pip install -q pytest==9.1.1 httpx==0.28.1 && cd /app && /opt/venv/bin/python -m pytest -v -p no:cacheprovider tests"
 
       - name: Kjør bygge-testene som bruker 99, slik containeren kjører på Unraid
         run: |
-          docker run --rm -v "$PWD/tests:/app/tests:ro" -e BLENDER_TEST=blender -e ALLOW_CPU=true \
+          docker run --rm -v "$PWD/tests:/app/tests:ro" -v "$PWD/pc:/app/pc:ro" -e BLENDER_TEST=blender -e ALLOW_CPU=true \
             --entrypoint sh blender-render-mcp:test -c \
             "/opt/venv/bin/pip install -q pytest==9.1.1 httpx==0.28.1 && cd /app && HOME=/tmp setpriv --reuid=99 --regid=100 --clear-groups /opt/venv/bin/python -m pytest -v -rs -p no:cacheprovider tests/test_bygg.py tests/test_ekte_blender.py"
 
