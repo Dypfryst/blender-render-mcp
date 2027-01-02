@@ -31,7 +31,8 @@ def kjor(tmp_path, monkeypatch, modus, fortsett=lambda antall: True):
             kall.append((self.path, d, self.headers["Authorization"]))
             hentet = sum(p == "/pc/hent" for p, *_ in kall)
             svar = {"/pc/hent": {"jobb": {"jobb_id": JID, "format": "PNG", "bilder": [1, 2, 3, 4], "ferdige": [1],
-                                          "maks_bildeminutter": 1} if hentet == 1 else None},
+                                          "maks_bildeminutter": 1,
+                                          "stier": {"data_dir": "/data", "win_prefix": "B:\\", "unc_prefix": ""}} if hentet == 1 else None},
                     "/pc/puls": {"fortsett": fortsett(sum(p == "/pc/puls" for p, *_ in kall))}}.get(self.path, {})
             self.send_response(200)
             self.end_headers()

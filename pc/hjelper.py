@@ -27,7 +27,7 @@ import urllib.error
 import urllib.request
 
 from app import PC_PROTOKOLL, __version__
-from app.jobb import blender_kommando, bildefil, tolk_linje
+from app.jobb import blender_kommando, bildefil, stier_til_blender, tolk_linje
 
 log = logging.getLogger("hjelper")
 JOBB_ID = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4,}_[a-z0-9-]{1,40}$")
@@ -122,7 +122,8 @@ class Hjelper:
         kommando = blender_kommando(self.blender, self.app_dir, mappe, fmt, bilder)
         kommando[kommando.index("-o") + 1] = f"{lokal}/bilder/bilde_####"
         miljo = {k: v for k, v in os.environ.items() if "TOKEN" not in k.upper()}
-        miljo.update(RENDER_JOBB=f"{mappe}/jobb.json", ALLOW_CPU=str(self.tillat_cpu).lower(), PYTHONIOENCODING="utf-8")
+        miljo.update(RENDER_JOBB=f"{mappe}/jobb.json", ALLOW_CPU=str(self.tillat_cpu).lower(), PYTHONIOENCODING="utf-8",
+                     RENDER_STIER=stier_til_blender(self.data, **jobb["stier"]))
         prosess = subprocess.Popen(kommando, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                    text=True, encoding="utf-8", errors="replace", bufsize=1, env=miljo, **_uten_vindu())
         linjer: queue.Queue = queue.Queue()

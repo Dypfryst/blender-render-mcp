@@ -52,8 +52,11 @@ class Oppsett:
             time.sleep(0.02)
         self.pc = Pc({"url": f"http://127.0.0.1:{self.port}", "token": "p" * 32, "data": data.as_posix(), "blender": ""}, blender=FALSK)
 
-    def start_pc(self):
+    def start_pc_uten_aa_vente(self):
         threading.Thread(target=self.pc.kjor_alltid, daemon=True).start()
+
+    def start_pc(self):
+        self.start_pc_uten_aa_vente()
         self.vent(lambda: self.tj.hjelper.helse()["tilstand"] == "ledig")
 
     def vent(self, sjekk, sek=20):
@@ -257,3 +260,78 @@ def test_gammel_ko_oppgraderes(tmp_path):
     k.close()
     ko = Ko(db)
     assert ko.aktive()[0]["maskin"] == "server"
+
+
+def test_for_stor_scene_for_serveren_gaar_til_pc(o, monkeypatch):
+    """PC-en er på, men opptatt. Serveren går tom for minne og skal ikke prøve om igjen, men vente på PC-en."""
+    monkeypatch.setenv("FALSK_BLENDER", "minnefeil_server")
+    o.tj.hjelper.hent(PC_PROTOKOLL, o.tj.blender_versjon)
+    o.forskyv += 20  # PC-en spurte for 20 sekunder siden, så serveren tar jobben
+    jid = o.tj.send_render(SCENE)["jobb_id"]
+    o.renderer.start()
+    o.vent(lambda: o.ko.hent(jid)["info"].get("trenger_pc"))
+    o.start_pc_uten_aa_vente()
+    s = o.ferdig(jid)
+    assert s["tilstand"] == "ferdig" and s["maskin"] == "pc", s
+    assert s["advarsler"] == ["Scenen fikk ikke plass i grafikkminnet på serveren, så PC-en tar den."]
+
+
+def test_for_stor_scene_naar_pc_slaas_av(o, monkeypatch):
+    """Jobben blir ikke stående og vente på en PC som er borte."""
+    monkeypatch.setenv("FALSK_BLENDER", "minnefeil_server")
+    monkeypatch.setattr("app.renderer.time.sleep", lambda s: None)
+    o.tj.hjelper.hent(PC_PROTOKOLL, o.tj.blender_versjon)
+    o.forskyv += 20
+    jid = o.tj.send_render(SCENE)["jobb_id"]
+    o.renderer.start()
+    o.vent(lambda: o.ko.hent(jid)["info"].get("trenger_pc"))
+    o.forskyv += TAPT_SEK + 5
+    s = o.ferdig(jid)
+    assert s["tilstand"] == "feilet" and "Grafikkminnet tok slutt" in s["feilmelding"]
+
+
+def test_ufullstendig_paa_pc_gaar_til_serveren_uten_pause(o, monkeypatch):
+    monkeypatch.setenv("FALSK_BLENDER", "mangler_pc")
+    o.start_pc()
+    o.renderer.start()
+    s = o.ferdig(o.tj.send_render(SCENE)["jobb_id"])
+    assert s["tilstand"] == "ferdig" and s["maskin"] == "server" and "eik.blend" in s["advarsler"][0], s
+    monkeypatch.delenv("FALSK_BLENDER")
+    o.vent(lambda: o.tj.hjelper.helse()["tilstand"] == "ledig")
+    assert o.ferdig(o.tj.send_render(SCENE)["jobb_id"])["maskin"] == "pc"  # neste scene går på PC-en
+
+
+def test_gammel_hjelper_faar_ikke_jobber(o):
+    """PC-en som ikke er oppdatert, mangler sperren mot ufullstendige bilder."""
+    svar = o.tj.hjelper.hent(1, o.tj.blender_versjon)
+    assert svar["jobb"] is None and "Oppdater PC-en" in o.tj.helse()["pc"]["advarsel"]
+
+
+def test_advarer_naar_samme_prosjekt_bygges(o):
+    o.tj.bygger.ko.ny_jobb("hus", "x", {"prosjekt": f"{o.cfg.prosjekter_dir}/test"}, "normal", o.cfg.bygg_dir)
+    o.tj.bygger.ko.ny_jobb("annet", "x", {"prosjekt": f"{o.cfg.prosjekter_dir}/te"}, "normal", o.cfg.bygg_dir)
+    svar = o.tj.send_render(SCENE)
+    assert len(svar["advarsler"]) == 1 and "ikke ferdige: hus." in svar["advarsler"][0], svar
+
+
+def test_tunge_scener_gaar_paa_serveren_naar_den_er_ledig(o, monkeypatch):
+    monkeypatch.setenv("FALSK_BLENDER", "treg")
+    with open(f"{o.cfg.prosjekter_dir}/test/tung.blend", "w") as f:
+        f.write("TUNG")
+    tung = SCENE.replace("scene", "tung")
+    o.start_pc()
+    o.renderer.start()
+    a = o.tj.send_render(tung)["jobb_id"]
+    o.vent(lambda: o.tj.status(a)["tilstand"] == "kjører")
+    assert o.tj.status(a)["maskin"] == "server"
+    b = o.tj.send_render(tung)["jobb_id"]  # serveren er opptatt, så PC-en hjelper
+    assert o.ferdig(b)["maskin"] == "pc" and o.ferdig(a)["maskin"] == "server"
+
+
+def test_tung_scene_uten_pc_og_i_spilletiden(o):
+    with open(f"{o.cfg.prosjekter_dir}/test/tung.blend", "w") as f:
+        f.write("TUNG")
+    o.forskyv = kl("20:00") - time.time()
+    o.start_pc()
+    o.renderer.start()
+    assert o.ferdig(o.tj.send_render(SCENE.replace("scene", "tung"))["jobb_id"])["maskin"] == "server"

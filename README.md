@@ -59,7 +59,7 @@ Installasjonen tar under en time når imaget er bygget. Forutsetninger: den nye 
 2. Kopier `unraid/blender-bygg.xml` til `/boot/config/plugins/dockerMan/templates-user/my-blender-bygg.xml`, og opprett containeren fra malen. Ikke legg til flere mapper, nett eller `--runtime=nvidia`.
 3. `helse` skal vise `"klar": true` og «egen container uten nett» under `bygg`.
 
-Lås begge malene til versjon og digest (`0.5.0@sha256:…`), og bytt begge samtidig ved oppgradering. Skriptene kan endre og slette i alle prosjektene, så behold backup fra flere netter.
+Lås begge malene til versjon og digest (`0.6.0@sha256:…`), og bytt begge samtidig ved oppgradering. Skriptene kan endre og slette i alle prosjektene, så behold backup fra flere netter.
 
 ### D. Koble til Claude
 
@@ -117,6 +117,7 @@ app/renderer.py    renderprosessen (én jobb om gangen)
 app/server.py      MCP-serveren og nøkkelsjekken
 app/pakk.py        kjøres i Blender: kopi med innpakkede filer
 app/forbered.py    kjøres i Blender: GPU og innstillinger før rendering
+app/helhet.py      kjøres i Blender: finner lenkede filer og teksturer som mangler
 app/media.py       forhåndsvisning, kontaktark, video
 app/gpu.py         nvidia-smi
 app/varsling.py    Ollama og ntfy

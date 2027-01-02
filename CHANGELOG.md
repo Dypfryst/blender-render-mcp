@@ -1,5 +1,16 @@
 # Endringslogg
 
+## 0.6.0 – 2027-01-02
+
+- Retting: PC-en leverte bilder uten det som var lenket inn (trær, folk, møbler), uten feilmelding. Kopien hadde `/data`-stier til de lenkede filene, og de finnes ikke i Windows. Stiene er nå relative.
+- Ufullstendige bilder stoppes: før rendringen sjekkes det at alle lenkede filer og teksturer er med. Mangler noe på PC-en, tar serveren jobben. Mangler noe på serveren, feiler jobben med en liste.
+- Mangler det noe allerede i filen som sendes inn, står det i advarslene.
+- Teksturer inne i lenkede filer får riktig sti på begge maskinene.
+- Scener som ikke får plass i grafikkminnet på serveren, går til PC-en når den er på.
+- Tunge scener (over 500 MB å åpne) går på serveren når den er ledig, fordi PC-en bruker minutter på å hente dem over nettet.
+- `send_render` sier fra når en bygge-jobb i samme prosjekt ikke er ferdig, og samler advarselen om lenkede filer på én linje.
+- `PC_PROTOKOLL` er 2: hjelperen på PC-en må oppdateres. Til det er gjort, tar serveren alle jobbene.
+
 ## 0.5.0 – 2027-01-01
 
 - PC-en kan rendre jobber fra samme kø når den er på. Den er stengt 19:00–23:00 (`PC_STENGT`), og er den av, tar serveren alt. Slås på med `PC_TOKEN` og `pc/installer.ps1`.

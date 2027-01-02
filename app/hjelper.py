@@ -24,6 +24,8 @@ log = logging.getLogger(__name__)
 SETT_SEK = 15  # PC-en spør hvert femte sekund
 TAPT_SEK = 60  # så lenge uten livstegn før jobben går tilbake i køen
 PAUSE_ETTER_FEIL = 600
+TUNG_MB = 500  # så mye å lese over nettet gjør PC-en treg i gang. Målt 02.01.2027: 1,5 GB tok tre minutter, mot ti sekunder på serveren
+MANGLER_FILER = "Mangler på denne maskinen"  # fra forbered.py
 _TIDSROM = re.compile(r"^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$")
 
 
@@ -49,6 +51,7 @@ class Hjelper(threading.Thread):
         self._las = threading.Lock()
         self._sett = 0.0       # sist PC-en ba om arbeid uten å ha noe å gjøre
         self._pause_til = 0.0
+        self._livstegn = 0.0   # sist PC-en svarte, også mens den arbeider
         self._puls: dict[str, float] = {}
         self._melding = ""
         self._beskjed = self._les_beskjed()  # brukerens beskjed om PC-en, gjelder alle trådene
@@ -92,7 +95,16 @@ class Hjelper(threading.Thread):
 
     def tar(self, jobb: dict) -> bool:
         """Sant når PC-en står ledig og henter jobben selv om noen sekunder. Da lar serveren den ligge."""
-        return self.klokke() - self._sett < SETT_SEK and self.godtar(jobb)
+        if jobb["info"].get("trenger_pc"):  # får ikke plass på serveren: vent på PC-en så lenge den er på
+            return self.kan_avlaste(jobb)
+        return not self._tung(jobb) and self.klokke() - self._sett < SETT_SEK and self.godtar(jobb)
+
+    @staticmethod
+    def _tung(jobb: dict) -> bool:
+        return (jobb["info"].get("mb_aa_aapne") or 0) > TUNG_MB
+
+    def kan_avlaste(self, jobb: dict) -> bool:
+        return self.klokke() - self._livstegn < TAPT_SEK and self.godtar(jobb)
 
     # --- Kall fra PC-en -----------------------------------------------------------------
 
@@ -101,11 +113,13 @@ class Hjelper(threading.Thread):
             if pc != server:
                 self._sett, self._melding = 0.0, f"PC-en har {navn} {pc}, serveren har {server}. Oppdater PC-en."
                 return {"jobb": None, "melding": self._melding}
-        self._melding = ""
+        self._melding, self._livstegn = "", self.klokke()
         for gammel in self._paa_pc_naa():  # spør PC-en om arbeid, har den ingen jobb. Da ble den startet på nytt
             self._slipp(gammel, "PC-en startet på nytt midt i jobben.")
+        # Tunge scener går raskest på serveren, så PC-en tar dem bare når serveren er opptatt eller mangler minne
+        opptatt = any(j["tilstand"] == "kjører" and j["maskin"] == "server" for j in self.ko.aktive())
         with self._las:
-            jobb = self.ko.neste(maskin="pc", passer=self.godtar, samtidig=2 + len(self._avslutter))
+            jobb = self.ko.neste(maskin="pc", passer=lambda j: self.godtar(j) and (opptatt or not self._tung(j) or j["info"].get("trenger_pc", False)), samtidig=2 + len(self._avslutter))
             self._sett = self.klokke() if jobb is None else 0.0
             if jobb is None:
                 return {"jobb": None}
@@ -116,7 +130,8 @@ class Hjelper(threading.Thread):
         fmt = jobb["innstillinger"]["format"]
         return {"jobb": {"jobb_id": jobb["jobb_id"], "format": fmt, "bilder": jobb["bilder"],
                          "ferdige": ferdige_bilder(jobb["mappe"], jobb["bilder"], fmt),
-                         "maks_bildeminutter": self.cfg.max_frame_minutes}}
+                         "maks_bildeminutter": self.cfg.max_frame_minutes,
+                         "stier": {"data_dir": self.cfg.data_dir, "win_prefix": self.cfg.win_prefix, "unc_prefix": self.cfg.unc_prefix}}}
 
     def _paa_pc_naa(self) -> list[str]:
         return [j["jobb_id"] for j in self.ko.aktive()
@@ -137,7 +152,7 @@ class Hjelper(threading.Thread):
         if not self.aapen():
             self._slipp(jobb_id, "PC-en er holdt av til annet nå. Serveren fortsetter.")
             return {"fortsett": False, "grunn": "PC-en skal være fri nå."}
-        self._puls[jobb_id] = self.klokke()
+        self._puls[jobb_id] = self._livstegn = self.klokke()
         self.ko.oppdater(jobb_id, gjeldende_bilde=bilde, sek_per_bilde=sek_per_bilde,
                          bilder_ferdig=len(ferdige_bilder(jobb["mappe"], jobb["bilder"], jobb["innstillinger"]["format"])))
         return {"fortsett": True}
@@ -146,6 +161,7 @@ class Hjelper(threading.Thread):
         jobb = self._paa_pc(jobb_id)
         if jobb is None:
             return {"mottatt": False}
+        self._livstegn = self.klokke()
         mangler = len(jobb["bilder"]) - len(ferdige_bilder(jobb["mappe"], jobb["bilder"], jobb["innstillinger"]["format"]))
         if ok and not mangler:
             with self._las:
@@ -156,7 +172,8 @@ class Hjelper(threading.Thread):
             threading.Thread(target=self._avslutt, args=(jobb_id,), daemon=True).start()
             return {"mottatt": True}
         feil = (feil or f"{mangler} bilder mangler")[:500]
-        self._pause_til = self.klokke() + PAUSE_ETTER_FEIL
+        if not feil.startswith(MANGLER_FILER):  # gjelder bare denne scenen, så PC-en kan ta neste jobb
+            self._pause_til = self.klokke() + PAUSE_ETTER_FEIL
         self._slipp(jobb_id, f"Feilet på PC-en, så serveren prøver: {feil}", feil)
         return {"mottatt": True}
 

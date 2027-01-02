@@ -6,6 +6,7 @@ Dekker lokalt det som ligner akseptansetest 2, 3, 5 og 7 (uten Unraid og uten nv
 """
 
 import os
+import shutil
 import subprocess
 import time
 
@@ -137,3 +138,93 @@ def test_aapne_fil_og_feil_i_skript(miljo):
     assert s["resultat"] == ["CAMERA", "LIGHT", "MESH"], s
     s = vent(tj, tj.bygg(prosjekt="test", skript="import bpy\nbpy.data.objects['Finnes ikke']")["jobb_id"])
     assert s["tilstand"] == "feilet" and "Finnes ikke" in s["feilmelding"] and "linje 2" in s["feilmelding"], s
+
+
+LENKET = r"""
+import bpy, os
+rot = r"ROT"
+bpy.ops.wm.read_factory_settings(use_empty=True)
+os.makedirs(rot + "/bib", exist_ok=True); os.makedirs(rot + "/by", exist_ok=True)
+b = bpy.data.images.new("roed", 8, 8); b.pixels = [1.0, 0.0, 0.0, 1.0] * 64
+b.filepath_raw = rot + "/bib/roed.png"; b.file_format = "PNG"; b.save()
+m = bpy.data.materials.new("Roed"); m.use_nodes = True
+t = m.node_tree.nodes.new("ShaderNodeTexImage"); t.image = b; e = m.node_tree.nodes.new("ShaderNodeEmission")
+m.node_tree.links.new(t.outputs[0], e.inputs[0])
+m.node_tree.links.new(e.outputs[0], next(n for n in m.node_tree.nodes if n.type == "OUTPUT_MATERIAL").inputs[0])
+bpy.ops.mesh.primitive_plane_add(size=20); o = bpy.context.object; o.name = "Vegg"; o.data.materials.append(m)
+k = bpy.data.collections.new("Vegger"); k.objects.link(o); k.use_fake_user = True
+b.filepath = "B:\\prosjekter\\bib\\roed.png"
+bpy.ops.wm.save_as_mainfile(filepath=rot + "/bib/vegg.blend")
+bpy.ops.wm.read_factory_settings(use_empty=True)
+with bpy.data.libraries.load(rot + "/bib/vegg.blend", link=True) as (fra, til): til.collections = ["Vegger"]
+i = bpy.data.objects.new("Her", None); i.instance_type = "COLLECTION"; i.instance_collection = til.collections[0]
+s = bpy.context.scene; s.collection.objects.link(i)
+bpy.ops.object.camera_add(location=(0, 0, 5)); s.camera = bpy.context.object
+s.render.engine = "CYCLES"; s.cycles.samples = 1; s.render.resolution_x = s.render.resolution_y = 32
+s.view_settings.view_transform = "Standard"
+bpy.ops.wm.save_as_mainfile(filepath=rot + "/by/by.blend")
+"""
+
+
+def farge(bilde) -> list[float]:
+    """Fargen midt i bildet, lest med Blender."""
+    ut = subprocess.run([BLENDER, "-b", "--factory-startup", "--python-expr",
+                         f"import bpy; b = bpy.data.images.load(r'{bilde}'); n = (16 * 32 + 16) * 4; print('FARGE', *b.pixels[n:n + 3])"],
+                        check=True, capture_output=True, text=True).stdout
+    return [float(x) for x in next(l for l in ut.splitlines() if l.startswith("FARGE")).split()[1:]]
+
+
+def test_lenkede_filer_er_med_paa_serveren_og_paa_pc(miljo, tmp_path):
+    """02.01.2027: PC-en leverte bilder uten trær, folk og møbler, fordi de lenkede filene hadde /data-stier."""
+    from pc.hjelper import Hjelper as Pc
+
+    tj, prosjekt = miljo
+    rot = prosjekt.parent
+    subprocess.run([BLENDER, "-b", "--factory-startup", "--python-expr", LENKET.replace("ROT", rot.as_posix())],
+                   check=True, capture_output=True)
+    svar = tj.send_render("B:\\prosjekter\\by\\by.blend", bilder="1", samples=1)
+    assert [a for a in svar["advarsler"] if "mangler" in a] == [] and len(svar["advarsler"]) == 1, svar
+    assert tj.ko.hent(svar["jobb_id"])["info"]["mb_aa_aapne"] >= 0
+    s = vent(tj, svar["jobb_id"])
+    assert s["tilstand"] == "ferdig", s
+    mappe = svar["jobbmappe"]["linux"]
+    roed, *resten = farge(f"{mappe}/bilder/bilde_0001.png")
+    assert roed > .9 and max(resten) < .1
+
+    # PC-en ser den samme mappen et annet sted, og originalen er ikke der serveren sa
+    pc_rot = tmp_path / "B"
+    shutil.copytree(rot.parent, pc_rot)
+    (rot / "bib" / "vegg.blend").rename(rot / "bib" / "flyttet.blend")
+    try:
+        pc = Pc({"url": "http://127.0.0.1:9", "token": "x", "data": str(pc_rot), "blender": "", "tillat_cpu": True}, blender=[BLENDER])
+        pc._kall = lambda *a, **k: {"fortsett": True}
+        jobb = {"jobb_id": svar["jobb_id"], "format": "PNG", "bilder": [1], "ferdige": [], "maks_bildeminutter": 5,
+                "stier": {"data_dir": tj.cfg.data_dir, "win_prefix": tj.cfg.win_prefix, "unc_prefix": tj.cfg.unc_prefix}}
+        paa_pc = (pc_rot / "render" / svar["jobb_id"]).as_posix()
+
+        def render(navn):
+            (tmp_path / navn).mkdir()
+            os.remove(f"{paa_pc}/bilder/bilde_0001.png") if os.path.exists(f"{paa_pc}/bilder/bilde_0001.png") else None
+            return pc._render(jobb, paa_pc, (tmp_path / navn).as_posix())
+
+        assert render("en") == {"ok": True, "feil": ""}
+        assert farge(f"{paa_pc}/bilder/bilde_0001.png")[0] > .9
+
+        os.remove(pc_rot / "prosjekter" / "bib" / "roed.png")
+        svar2 = render("to")
+        assert not svar2["ok"] and svar2["feil"].startswith("Mangler på denne maskinen") and "roed.png i vegg.blend" in svar2["feil"]
+        os.remove(pc_rot / "prosjekter" / "bib" / "vegg.blend")
+        svar3 = render("tre")
+        assert not svar3["ok"] and "Lenket fil vegg.blend" in svar3["feil"], svar3
+        assert not os.path.exists(f"{paa_pc}/bilder/bilde_0001.png")  # hellere ikke noe bilde enn et ufullstendig bilde
+    finally:
+        (rot / "bib" / "flyttet.blend").rename(rot / "bib" / "vegg.blend")
+
+
+def test_det_som_manglet_fra_for_stopper_ikke_jobben(miljo):
+    tj, prosjekt = miljo
+    rot = prosjekt.parent
+    os.remove(rot / "bib" / "roed.png")
+    svar = tj.send_render("B:\\prosjekter\\by\\by.blend", bilder="1", samples=1)
+    assert any("mangler allerede" in a and "roed.png i vegg.blend" in a for a in svar["advarsler"]), svar
+    assert vent(tj, svar["jobb_id"])["tilstand"] == "ferdig"
