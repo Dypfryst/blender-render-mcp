@@ -70,6 +70,11 @@ def blender_kommando(blender: list[str], app_dir: str, mappe: str, fmt: str, bil
     return kommando + ["-s", str(bilder[0]), "-e", str(bilder[-1]), "-j", str(steg), "-a"]
 
 
+def stier_til_blender(rot: str, data_dir: str, win_prefix: str, unc_prefix: str) -> str:
+    """Til forbered.py (RENDER_STIER): hvor den delte mappen ligger her, og hva den heter på de andre maskinene."""
+    return json.dumps({"rot": rot, "data_dir": data_dir, "win_prefix": win_prefix, "unc_prefix": unc_prefix})
+
+
 def tolk_linje(linje: str) -> tuple[str, str | int] | None:
     """('bilde', nr) for Fra-linjer, ('lagret', sti) for Saved, ('feil'|'motor'|'gpu', tekst)."""
     if m := _LAGRET.search(linje):

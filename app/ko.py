@@ -185,6 +185,17 @@ class Ko:
                        " info = ?, advarsler = ? WHERE nr = ?", (json.dumps(info), json.dumps(advarsler), rad["nr"]))
             return True
 
+    def gi_til_pc(self, jobb_id: str, melding: str) -> bool:
+        """En jobb serveren ikke har grafikkminne til, går først i køen igjen og holdes av til PC-en."""
+        with self._tx() as db:
+            rad = self._rad(db.execute("SELECT * FROM jobber WHERE jobb_id = ? AND tilstand = 'kjører' AND maskin = 'server'",
+                                       (jobb_id,)).fetchone())
+            if rad is None:
+                return False
+            db.execute("UPDATE jobber SET tilstand = 'venter', gjenopptatt = 1, gjeldende_bilde = NULL, info = ?, advarsler = ?"
+                       " WHERE nr = ?", (json.dumps(dict(rad["info"], trenger_pc=True)), json.dumps(rad["advarsler"] + [melding]), rad["nr"]))
+            return True
+
     def feil_etter_omstart(self, melding: str) -> list[str]:
         """For jobber som ikke tåler å kjøres to ganger: de som var i gang, feiler. Ventende står."""
         with self._tx() as db:

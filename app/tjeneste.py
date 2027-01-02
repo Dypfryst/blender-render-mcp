@@ -119,6 +119,12 @@ class Tjeneste:
         if info["motor_i_jobben"] not in ("CYCLES", "BLENDER_EEVEE"):
             advarsler.append(f"Motoren {info['motor_i_jobben']} er ikke testet. CYCLES anbefales.")
 
+        bygger = [j["navn"] for j in (*self.bygger.ko.aktive(), *self.bygger.ko.ventende())
+                  if linux.startswith(j["innstillinger"]["prosjekt"].rstrip("/") + "/")]
+        if bygger:
+            advarsler.append(f"Bygge-jobber i samme prosjekt er ikke ferdige: {', '.join(bygger[:3])}. Lager en av dem denne filen, "
+                             "er kopien forrige utgave. Vent da til den er ferdig, avbryt denne og send på nytt.")
+
         # 3. Venter
         if not self.ko.klar(jid, info, liste, advarsler):
             raise Avvist(f"Jobben {jid} ble avbrutt mens kopien ble laget.")

@@ -5,6 +5,8 @@ Oppførsel styres med miljøvariabelen FALSK_BLENDER:
     treg    0,5 s per bilde
     ingen_gpu  skriver RENDER-FEIL og avslutter med kode 3, slik forbered.py gjør
     eevee_krasj  skriver motor BLENDER_EEVEE og krasjer før første bilde
+    minnefeil_server  går tom for grafikkminne på serveren, men ikke på PC-en
+    mangler_pc  forbered.py finner at en lenket fil mangler på PC-en
     henger  begynner på første bilde og blir aldri ferdig
 """
 
@@ -33,6 +35,8 @@ if skript.endswith("pakk.py"):
     innhold = open(blend, encoding="utf-8", errors="replace").read()
     rapport = {"ok": True, "mangler": [], "advarsler": [], "info": {
         "bilde_start": 1, "bilde_slutt": 4, "bilde_steg": 1, "fps": 24.0, "motor": "CYCLES", "samples": 16}}
+    if "TUNG" in innhold:
+        rapport["info"]["mb_aa_aapne"] = 1500
     if "MANGLER" in innhold:
         rapport.update(ok=False, mangler=["Bilde «tre»: Z:\\teksturer\\tre.png (fant ikke /data/teksturer/tre.png)"])
     else:
@@ -47,6 +51,13 @@ if modus == "minnefeil_forst":
         open(merke, "w").close()
         print("Error: System is out of GPU memory: Out of memory in cuda", flush=True)
         sys.exit(1)
+paa_serveren = args[args.index("-o") + 1].startswith(os.path.dirname(os.environ["RENDER_JOBB"]))
+if modus == "minnefeil_server" and paa_serveren:
+    print("Error: System is out of GPU memory: Out of memory in cuda", flush=True)
+    sys.exit(1)
+if modus == "mangler_pc" and not paa_serveren:
+    print("RENDER-FEIL: Mangler på denne maskinen, så bildet ville blitt ufullstendig: Lenket fil eik.blend", flush=True)
+    sys.exit(4)
 if modus == "ingen_gpu":
     print("RENDER-FEIL: Blender fant ingen GPU (OPTIX eller CUDA).", flush=True)
     sys.exit(3)

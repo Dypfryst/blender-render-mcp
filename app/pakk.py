@@ -1,4 +1,4 @@
-"""Lager en selvstendig kopi av en .blend-fil ved innsending. Kjøres inne i Blender:
+r"""Lager en selvstendig kopi av en .blend-fil ved innsending. Kjøres inne i Blender:
 
     blender -b <original.blend> --factory-startup --disable-autoexec --python pakk.py
 
@@ -8,7 +8,9 @@ Leser oppsettet fra filen i miljøvariabelen PAKK_OPPSETT (JSON):
 1. Oversetter Windows-stier i bilder, lyd, fonter, filmklipp, volumer, cache og
    koblede biblioteker til stier under data_dir.
 2. Avviser jobben (exit 1) med liste over filer som mangler.
-3. Pakker inn eksterne filer og lagrer kopien med relative stier.
+3. Pakker inn eksterne filer og lagrer kopien med relative stier. Det som ikke kan pakkes inn, som lenkede
+   .blend-filer, får også relativ sti, for PC-en ser den delte mappen som B:\ og ikke som /data.
+4. Noterer hva som manglet allerede i originalen, så forbered.py kan stoppe når noe mer er borte.
 
 Rapporten inneholder info om scenen (bildeområde, fps, motor) og advarsler.
 """
@@ -21,6 +23,7 @@ import traceback
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from helhet import kort_liste, mangler, oversett_lenkede_bilder  # noqa: E402
 from stier import UgyldigSti, oversett_blender_sti  # noqa: E402
 
 
@@ -49,6 +52,10 @@ class Pakker:
             return None
         return ny
 
+    def relativ(self, sti: str) -> str:
+        """Blender skriver om relative stier så de gjelder fra kopien. Absolutte stier ville stått som /data/…."""
+        return "//" + os.path.relpath(sti, self.blend_mappe).replace("\\", "/")
+
     def sjekk_finnes(self, sti: str, hva: str, original: str) -> bool:
         if os.path.exists(sti):
             return True
@@ -72,7 +79,7 @@ class Pakker:
                     continue
             elif not self.sjekk_finnes(ny, hva, bilde.filepath):
                 continue
-            bilde.filepath = ny
+            bilde.filepath = self.relativ(ny)
             if bilde.source in ("SEQUENCE", "MOVIE"):
                 self.advarsler.append(
                     f"{hva} er en bildesekvens eller film og kan ikke pakkes inn. Den leses fra {ny} under renderingen."
@@ -87,21 +94,29 @@ class Pakker:
             ny = self.oversett(sti, hva)
             if ny is None or not self.sjekk_finnes(ny, hva, sti):
                 continue
-            blokk.filepath = ny
+            blokk.filepath = self.relativ(ny)
             if not kan_pakkes:
                 self.advarsler.append(f"{hva} kan ikke pakkes inn og leses fra {ny} under renderingen.")
 
     def biblioteker(self) -> None:
+        lest = []
         for bib in bpy.data.libraries:
             hva = f"Koblet bibliotek «{bib.name}»"
             ny = self.oversett(bib.filepath, hva)
             if ny is None or not self.sjekk_finnes(ny, hva, bib.filepath):
                 continue
-            bib.filepath = ny
+            bib.filepath = self.relativ(ny)
+            lest.append(os.path.basename(ny))
+        if lest:
             self.advarsler.append(
-                f"{hva} blir ikke pakket inn. Endringer i {ny} før renderingen er ferdig kommer med, "
-                "og stier inne i biblioteket blir ikke oversatt."
+                f"{len(lest)} lenkede filer leses fra originalen under renderingen, så endringer i dem kan komme med: {kort_liste(lest, 3)}."
             )
+
+    def mangler_i_kopien(self, kopi: str) -> list[str]:
+        """Kopien åpnes slik den blir åpnet under renderingen. Da er også stier fra Windows lest inn på nytt."""
+        bpy.ops.wm.open_mainfile(filepath=kopi, load_ui=False, use_scripts=False)
+        oversett_lenkede_bilder(self.data_dir, self.data_dir, self.win_prefix, self.unc_prefix)
+        return mangler()
 
     def drivere(self) -> None:
         funnet: list[str] = []
@@ -178,6 +193,11 @@ def main() -> int:
             bpy.ops.file.pack_all()
             os.makedirs(os.path.dirname(oppsett["maal"]), exist_ok=True)
             bpy.ops.wm.save_as_mainfile(filepath=oppsett["maal"], relative_remap=True, copy=True)
+            rapport["info"]["manglet_fra_for"] = borte = p.mangler_i_kopien(oppsett["maal"])
+            filer = {_normaliser(bpy.path.abspath(b.filepath)) for b in bpy.data.libraries} | {oppsett["maal"]}
+            rapport["info"]["mb_aa_aapne"] = round(sum(os.path.getsize(f) for f in filer if os.path.exists(f)) / 1e6)
+            if borte:
+                p.advarsler.append(f"{len(borte)} ting mangler allerede i filen du sendte, og blir ikke med i bildet: {kort_liste(borte)}.")
             rapport["ok"] = True
     except Exception:
         rapport["mangler"].append("Klarte ikke å lage kopien: " + traceback.format_exc(limit=3))

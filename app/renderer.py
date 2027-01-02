@@ -12,8 +12,8 @@ import time
 
 from . import gpu, media, varsling
 from .config import Config
-from .jobb import (FORMATER, bildefil, blender_kommando, ferdige_bilder, skriv_jobb_json, tid, tolk_linje,
-                   varighet)
+from .jobb import (FORMATER, bildefil, blender_kommando, ferdige_bilder, skriv_jobb_json, stier_til_blender, tid,
+                   tolk_linje, varighet)
 from .ko import Ko
 from .stier import til_windows
 
@@ -110,6 +110,8 @@ class Renderprosess(threading.Thread):
                 skriv(f"{len(ferdige)} av {len(bilder)} bilder finnes allerede og hoppes over.")
 
             resultat = self._kjor_blender(jobb, gjenstaar, skriv, loggfil) if gjenstaar else {"ok": True}
+            if resultat.get("minnefeil") and not self._avbryt and self._til_pc(jobb, skriv):
+                return
             if resultat.get("minnefeil") and not self._avbryt:
                 skriv("Grafikkminnet tok slutt. Prøver én gang til. Ferdige bilder beholdes.")
                 self.ko.legg_til_advarsel(jid, "Grafikkminnet tok slutt underveis, så jobben ble prøvd to ganger.")
@@ -119,6 +121,16 @@ class Renderprosess(threading.Thread):
             self._avslutt(jobb, resultat, skriv)
         finally:
             loggfil.close()
+
+    def _til_pc(self, jobb: dict, skriv) -> bool:
+        """PC-en har mer grafikkminne. Er den på og ledig til det, får den scener som ikke får plass her."""
+        if self.hjelper is None or jobb["info"].get("trenger_pc") or not self.hjelper.kan_avlaste(jobb):
+            return False
+        melding = "Scenen fikk ikke plass i grafikkminnet på serveren, så PC-en tar den."
+        if not self.ko.gi_til_pc(jobb["jobb_id"], melding):
+            return False
+        skriv(melding)
+        return True
 
     def avslutt_fra_pc(self, jobb: dict) -> None:
         """Bildene er laget på PC-en. Forhåndsvisning, kontaktark, video og varsel lages her."""
@@ -168,7 +180,8 @@ class Renderprosess(threading.Thread):
         kommando = blender_kommando(self.blender, self.cfg.app_dir, mappe, fmt, bilder)
         skriv("Kommando: " + " ".join(kommando))
         miljo = dict(os.environ, RENDER_JOBB=f"{mappe}/jobb.json", ALLOW_CPU=str(self.cfg.allow_cpu).lower(),
-                     PYTHONIOENCODING="utf-8")
+                     PYTHONIOENCODING="utf-8",
+                     RENDER_STIER=stier_til_blender(self.cfg.data_dir, self.cfg.data_dir, self.cfg.win_prefix, self.cfg.unc_prefix))
         prosess = subprocess.Popen(
             kommando, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
             text=True, encoding="utf-8", errors="replace", bufsize=1, env=miljo,

@@ -57,8 +57,9 @@ Alt ligger i sharen `blender`: `/mnt/user/blender` på Unraid, `/data` i contain
 1. Åpne originalen i Blender uten grensesnitt.
 2. Oversett alle Windows-stier i bilder, lyd, fonter og koblede biblioteker til `/data/…`.
 3. Pakk inn alle eksterne filer (`bpy.ops.file.pack_all()`) og lagre kopien med relative stier.
-4. Koblede biblioteker pakkes ikke, men stiene oversettes. Svaret fra `send_render` advarer om dem.
-5. Mangler en fil, avvises jobben med en liste over hva som mangler. Ingen render med rosa «mangler»-teksturer.
+4. Koblede biblioteker pakkes ikke, men får relativ sti, så kopien kan åpnes både på serveren (`/data`) og på PC-en (`B:`). Svaret fra `send_render` sier hvor mange det er.
+5. Kopien åpnes, og det som mangler allerede der, noteres i `info.manglet_fra_for` og gis som advarsel. Før rendringen sammenligner `forbered.py` med den listen. Mangler noe mer, stoppes Blender med kode 4, så et ufullstendig bilde aldri leveres.
+6. Mangler en fil, avvises jobben med en liste over hva som mangler. Ingen render med rosa «mangler»-teksturer.
 
 ## MCP-verktøy
 
@@ -164,7 +165,9 @@ Er `PC_TOKEN` satt, kan Windows-PC-en rendre jobber fra samme kø. Programmet `p
 - **Spilletid:** I `PC_STENGT` (standard 19:00–23:00, serverens klokke) tar PC-en ikke jobber, og en jobb som går, stoppes og fortsetter på serveren.
 - **Beskjed:** `pc_bruk` holder PC-en fri (`hold_fri`) eller lar den jobbe i spilletiden (`ledig`) så mange timer som er oppgitt. Beskjeden gjelder alle trådene, overlever omstart og flytter en jobb som går.
 - **PC-en er av:** Serveren tar alt. Forsvinner PC-en midt i en jobb, går jobben tilbake i køen etter 60 sekunder, og ferdige bilder beholdes.
-- **Feil på PC-en:** Jobben prøves på serveren, og PC-en får en pause på ti minutter.
+- **Feil på PC-en:** Jobben prøves på serveren, og PC-en får en pause på ti minutter. Mangler det bare filer til denne scenen, får den ingen pause.
+- **Tunge scener:** Er det over 500 MB å åpne, tar serveren jobben når den er ledig. PC-en tar den når serveren er opptatt.
+- **For lite grafikkminne på serveren:** PC-en tar jobben når den er på og ikke er stengt. Forsvinner den, prøver serveren igjen.
 - **Versjoner:** PC-en må ha samme Blender som serveren. Hjelperen selv må bare oppdateres når `PC_PROTOKOLL` økes. Ellers får den ikke jobber, og `helse` sier hva som er feil.
 - **Nettverksstasjonen:** PC-en henter ikke jobber før den når den delte mappen.
 - **Sikkerhet:** Egen nøkkel, som ikke virker mot `/mcp`. Skript i .blend-filer kjøres ikke. Bildene lages lokalt og kopieres når de er hele. Blender får lav prioritet.
@@ -181,7 +184,7 @@ Grafikkminnet frigjøres før hver jobb, og et varsel sendes når jobben er ferd
 2. Be hver modell slippe minnet med `POST /api/generate` og `{"model": "<navn>", "keep_alive": 0}`.
 3. Les ledig grafikkminne med `nvidia-smi`. Under `MIN_FREE_VRAM_GB` (standard 6) venter jobben i opptil `VRAM_WAIT_MINUTES` (standard 6), fordi Ollama slipper minnet etter fem minutter. Er det fortsatt for lite, gis en advarsel i `status`, og jobben kjører. Da ventes det ikke igjen den neste timen.
 
-Tar grafikkminnet slutt under renderingen, prøves jobben én gang til.
+Tar grafikkminnet slutt under renderingen, går jobben til PC-en. Er ikke den tilgjengelig, prøves jobben én gang til på serveren.
 
 Plex-transkoding bruker lite minne og trenger ingen håndtering.
 
